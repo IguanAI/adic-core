@@ -308,7 +308,7 @@ fn test_oracle_attack_resistance() {
 #[test]
 fn test_threshold_key_security() {
     // Test threshold key generation with proper BLS threshold crypto
-    use adic_crypto::bls::{generate_threshold_keys, BLSThresholdSigner, ThresholdConfig, dst};
+    use adic_crypto::bls::{dst, generate_threshold_keys, BLSThresholdSigner, ThresholdConfig};
 
     // Create 3-of-4 threshold BLS scheme
     let config = ThresholdConfig::new(4, 3).unwrap();
@@ -320,7 +320,9 @@ fn test_threshold_key_security() {
     // Generate signature shares from 3 participants
     let mut sig_shares = Vec::new();
     for i in 0..3 {
-        let share = signer.sign_share(&shares[i], i, message, dst::POUW_RECEIPT).unwrap();
+        let share = signer
+            .sign_share(&shares[i], i, message, dst::POUW_RECEIPT)
+            .unwrap();
         sig_shares.push(share);
     }
 
@@ -328,12 +330,16 @@ fn test_threshold_key_security() {
     let threshold_sig = signer.aggregate_shares(&pk_set, &sig_shares).unwrap();
 
     // Verify the threshold signature
-    let is_valid = signer.verify(&pk_set, message, dst::POUW_RECEIPT, &threshold_sig).unwrap();
+    let is_valid = signer
+        .verify(&pk_set, message, dst::POUW_RECEIPT, &threshold_sig)
+        .unwrap();
     assert!(is_valid, "BLS threshold signature should verify");
 
     // Test that 2 shares are insufficient
-    assert!(signer.aggregate_shares(&pk_set, &sig_shares[..2]).is_err(),
-            "Should fail with insufficient shares");
+    assert!(
+        signer.aggregate_shares(&pk_set, &sig_shares[..2]).is_err(),
+        "Should fail with insufficient shares"
+    );
 
     // Note: UltrametricKeyDerivation is for experimental p-adic key derivation only.
     // Production threshold crypto uses BLS12-381 as shown above.

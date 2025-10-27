@@ -75,10 +75,10 @@ pub struct ResourceRequirements {
 impl Default for ResourceRequirements {
     fn default() -> Self {
         Self {
-            max_cpu_ms: 10_000,      // 10 seconds
-            max_memory_mb: 512,       // 512 MB
-            max_storage_mb: 1024,     // 1 GB
-            max_network_kb: 10_240,   // 10 MB
+            max_cpu_ms: 10_000,     // 10 seconds
+            max_memory_mb: 512,     // 512 MB
+            max_storage_mb: 1024,   // 1 GB
+            max_network_kb: 10_240, // 10 MB
         }
     }
 }
@@ -89,13 +89,13 @@ pub struct Task {
     pub task_id: TaskId,
     pub sponsor: PublicKey,
     pub task_type: TaskType,
-    pub input_cid: String,  // Content-addressed input data
+    pub input_cid: String, // Content-addressed input data
     pub expected_output_schema: Option<String>,
     pub reward: AdicAmount,
     pub collateral_requirement: AdicAmount,
     pub deadline_epoch: u64,
     pub min_reputation: f64,
-    pub worker_count: u8,  // Number of workers for redundancy
+    pub worker_count: u8, // Number of workers for redundancy
     pub created_at: DateTime<Utc>,
     pub status: TaskStatus,
     pub finality_status: FinalityStatus,
@@ -119,7 +119,10 @@ pub enum TaskStatus {
 
 impl adic_app_common::LifecycleState for TaskStatus {
     fn is_terminal(&self) -> bool {
-        matches!(self, Self::Completed | Self::Failed | Self::Slashed | Self::Expired)
+        matches!(
+            self,
+            Self::Completed | Self::Failed | Self::Slashed | Self::Expired
+        )
     }
 
     fn can_transition_to(&self, next: &Self) -> bool {
@@ -127,7 +130,7 @@ impl adic_app_common::LifecycleState for TaskStatus {
         match (self, next) {
             // From Submitted
             (Submitted, Finalized) => true,
-            (Submitted, Failed) => true, // Can fail if invalid
+            (Submitted, Failed) => true,  // Can fail if invalid
             (Submitted, Expired) => true, // Can expire while waiting for finality
 
             // From Finalized
@@ -270,8 +273,8 @@ pub struct WorkAssignment {
     pub task_id: TaskId,
     pub worker: PublicKey,
     pub assigned_epoch: u64,
-    pub vrf_proof: Vec<u8>,  // VRF proof of selection
-    pub worker_index: u8,     // Index among selected workers
+    pub vrf_proof: Vec<u8>, // VRF proof of selection
+    pub worker_index: u8,   // Index among selected workers
     pub collateral_lock_id: Option<String>,
     pub assignment_timestamp: DateTime<Utc>,
 }
@@ -282,7 +285,7 @@ pub struct WorkResult {
     pub result_id: Hash,
     pub task_id: TaskId,
     pub worker: PublicKey,
-    pub output_cid: String,  // Content-addressed output data
+    pub output_cid: String, // Content-addressed output data
     pub execution_proof: ExecutionProof,
     pub execution_metrics: ExecutionMetrics,
     pub worker_signature: Vec<u8>,
@@ -341,7 +344,7 @@ pub enum ValidationResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ValidationEvidence {
     pub validator: PublicKey,
-    pub vote: bool,  // true = accept, false = reject
+    pub vote: bool, // true = accept, false = reject
     pub re_execution_hash: Option<Hash>,
     pub discrepancy_details: Option<String>,
     pub signature: Vec<u8>,
@@ -425,7 +428,7 @@ pub struct SlashingEvent {
     pub amount: AdicAmount,
     pub reason: SlashingReason,
     pub evidence_hash: Hash,
-    pub beneficiary: Option<PublicKey>,  // Challenger or treasury
+    pub beneficiary: Option<PublicKey>, // Challenger or treasury
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -442,8 +445,8 @@ pub struct Dispute {
     pub dispute_id: Hash,
     pub task_id: TaskId,
     pub result_id: Hash,
-    pub worker: PublicKey,        // Worker being challenged
-    pub challenger: PublicKey,     // Party submitting the challenge
+    pub worker: PublicKey,     // Worker being challenged
+    pub challenger: PublicKey, // Party submitting the challenge
     pub challenger_stake: AdicAmount,
     pub evidence: DisputeEvidence,
     pub status: DisputeStatus,

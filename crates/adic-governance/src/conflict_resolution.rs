@@ -6,7 +6,7 @@
 //! - Tie-breakers (finality time, quorum margin, lexicographic hash)
 //! - Energy-style convergence monitoring
 
-use crate::types::{GovernanceProposal, ProposalClass, ProposalStatus, Hash};
+use crate::types::{GovernanceProposal, Hash, ProposalClass, ProposalStatus};
 use crate::{GovernanceError, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -50,9 +50,9 @@ pub enum ResolutionStatus {
 #[derive(Debug, Clone)]
 pub struct PriorityScore {
     pub proposal_id: Hash,
-    pub class_priority: u8,    // Constitutional=2, Operational=1
-    pub finality_time: i64,    // Earlier is better (lower value)
-    pub quorum_margin: f64,    // Higher is better
+    pub class_priority: u8, // Constitutional=2, Operational=1
+    pub finality_time: i64, // Earlier is better (lower value)
+    pub quorum_margin: f64, // Higher is better
 }
 
 impl PriorityScore {
@@ -234,10 +234,9 @@ impl ConflictResolver {
         conflict_id: &Hash,
         proposals: &HashMap<Hash, GovernanceProposal>,
     ) -> Result<Hash> {
-        let conflict_set = self
-            .conflicts
-            .get_mut(conflict_id)
-            .ok_or_else(|| GovernanceError::ConflictingProposal("Conflict not found".to_string()))?;
+        let conflict_set = self.conflicts.get_mut(conflict_id).ok_or_else(|| {
+            GovernanceError::ConflictingProposal("Conflict not found".to_string())
+        })?;
 
         // Update status
         conflict_set.resolution_status = ResolutionStatus::Resolving;
@@ -246,9 +245,9 @@ impl ConflictResolver {
         let mut scores = Vec::new();
 
         for &proposal_id in &conflict_set.proposals {
-            let proposal = proposals.get(&proposal_id).ok_or_else(|| {
-                GovernanceError::ProposalNotFound(hex::encode(&proposal_id[..8]))
-            })?;
+            let proposal = proposals
+                .get(&proposal_id)
+                .ok_or_else(|| GovernanceError::ProposalNotFound(hex::encode(&proposal_id[..8])))?;
 
             let score = PriorityScore {
                 proposal_id,
@@ -299,14 +298,12 @@ impl ConflictResolver {
 
     /// Check if a proposal is part of any unresolved conflict
     pub fn has_unresolved_conflicts(&self, proposal_id: &Hash) -> bool {
-        self.get_proposal_conflicts(proposal_id)
-            .iter()
-            .any(|c| {
-                matches!(
-                    c.resolution_status,
-                    ResolutionStatus::Pending | ResolutionStatus::Resolving
-                )
-            })
+        self.get_proposal_conflicts(proposal_id).iter().any(|c| {
+            matches!(
+                c.resolution_status,
+                ResolutionStatus::Pending | ResolutionStatus::Resolving
+            )
+        })
     }
 
     /// Get conflict set by ID
@@ -327,10 +324,9 @@ impl ConflictResolver {
         proposals: &HashMap<Hash, GovernanceProposal>,
         previous_metrics: Option<&ConvergenceMetrics>,
     ) -> Result<ConvergenceMetrics> {
-        let conflict_set = self
-            .conflicts
-            .get(conflict_id)
-            .ok_or_else(|| GovernanceError::ConflictingProposal("Conflict not found".to_string()))?;
+        let conflict_set = self.conflicts.get(conflict_id).ok_or_else(|| {
+            GovernanceError::ConflictingProposal("Conflict not found".to_string())
+        })?;
 
         let mut per_proposal_energy = HashMap::new();
         let mut total_energy = 0.0;
@@ -338,9 +334,9 @@ impl ConflictResolver {
 
         // Calculate energy for each proposal
         for &proposal_id in &conflict_set.proposals {
-            let proposal = proposals.get(&proposal_id).ok_or_else(|| {
-                GovernanceError::ProposalNotFound(hex::encode(&proposal_id[..8]))
-            })?;
+            let proposal = proposals
+                .get(&proposal_id)
+                .ok_or_else(|| GovernanceError::ProposalNotFound(hex::encode(&proposal_id[..8])))?;
 
             // Support = yes votes (bounded credits)
             let support = proposal.tally_yes;
@@ -461,14 +457,31 @@ mod tests {
         let mut resolver = ConflictResolver::new();
 
         let proposals = vec![
-            create_test_proposal(1, ProposalClass::Operational, vec!["k", "D"], 100, 100.0, 50.0),
-            create_test_proposal(2, ProposalClass::Operational, vec!["k", "Delta"], 110, 90.0, 60.0),
+            create_test_proposal(
+                1,
+                ProposalClass::Operational,
+                vec!["k", "D"],
+                100,
+                100.0,
+                50.0,
+            ),
+            create_test_proposal(
+                2,
+                ProposalClass::Operational,
+                vec!["k", "Delta"],
+                110,
+                90.0,
+                60.0,
+            ),
         ];
 
         let conflicts = resolver.detect_conflicts(&proposals);
 
         assert_eq!(conflicts.len(), 1);
-        assert_eq!(conflicts[0].conflict_type, ConflictType::OverlappingParameters);
+        assert_eq!(
+            conflicts[0].conflict_type,
+            ConflictType::OverlappingParameters
+        );
         assert_eq!(conflicts[0].proposals.len(), 2);
     }
 
@@ -486,7 +499,10 @@ mod tests {
         // D and k are disjoint, but enactment epochs overlap (within 100 epochs)
         // So there should still be a conflict
         assert_eq!(conflicts.len(), 1);
-        assert_eq!(conflicts[0].conflict_type, ConflictType::OverlappingEnactment);
+        assert_eq!(
+            conflicts[0].conflict_type,
+            ConflictType::OverlappingEnactment
+        );
     }
 
     #[test]

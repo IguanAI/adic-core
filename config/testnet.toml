@@ -38,7 +38,7 @@ beta_adm = 1.0
 [api]
 enabled = true
 host = "127.0.0.1"
-port = 8081
+port = 8080
 max_connections = 100
 rate_limit_requests_per_minute = 100
 

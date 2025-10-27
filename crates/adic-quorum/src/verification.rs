@@ -109,10 +109,7 @@ impl QuorumVerifier {
     }
 
     /// Check if minimum participation is met
-    pub fn check_participation(
-        result: &VotingResult,
-        min_participation_ratio: f64,
-    ) -> Result<()> {
+    pub fn check_participation(result: &VotingResult, min_participation_ratio: f64) -> Result<()> {
         let participation = (result.total_votes as f64) / (result.quorum_size as f64);
 
         if participation < min_participation_ratio {

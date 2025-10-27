@@ -79,7 +79,7 @@ pub enum GossipMessage {
     FinalityUpdate(MessageId, u64), // message_id, k-core value
     ConflictAnnouncement(String, Vec<MessageId>), // conflict_id, involved messages
     PeerAnnouncement(String, Vec<String>), // peer_id as string, multiaddrs
-    DKG(DKGMessage), // DKG ceremony messages (commitments, shares, completion)
+    DKG(DKGMessage),                // DKG ceremony messages (commitments, shares, completion)
 }
 
 pub struct GossipProtocol {
@@ -374,11 +374,8 @@ impl GossipProtocol {
     /// Uses dedicated DKG topic for epoch-based routing
     pub async fn broadcast_dkg_message(&self, dkg_msg: DKGMessage) -> Result<()> {
         // Publish to global DKG topic
-        self.publish_message(
-            GossipMessage::DKG(dkg_msg.clone()),
-            "adic/dkg",
-        )
-        .await?;
+        self.publish_message(GossipMessage::DKG(dkg_msg.clone()), "adic/dkg")
+            .await?;
 
         // Also publish to epoch-specific topic for better routing
         let epoch_id = match &dkg_msg {

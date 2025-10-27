@@ -192,11 +192,7 @@ impl TaskManager {
     }
 
     /// Submit work result from a worker
-    pub async fn submit_work_result(
-        &self,
-        result: WorkResult,
-        current_epoch: u64,
-    ) -> Result<Hash> {
+    pub async fn submit_work_result(&self, result: WorkResult, current_epoch: u64) -> Result<Hash> {
         let start = std::time::Instant::now();
         let task_id = result.task_id;
 
@@ -600,7 +596,10 @@ mod tests {
         let task_id = task_manager.submit_task(task, 10).await.unwrap();
 
         // Test state transition: Submitted → Finalized
-        task_manager.mark_task_finalized(&task_id, 11).await.unwrap();
+        task_manager
+            .mark_task_finalized(&task_id, 11)
+            .await
+            .unwrap();
         let task = task_manager.get_task(&task_id).await.unwrap();
         assert_eq!(task.status, TaskStatus::Finalized);
 

@@ -70,11 +70,11 @@ pub struct ProofCycleConfig {
 impl Default for ProofCycleConfig {
     fn default() -> Self {
         Self {
-            proof_grace_period: 5,         // 5 epochs
-            slash_percentage: 0.1,         // 10% slash
-            chunks_per_challenge: 3,       // 3 chunks
-            payment_per_proof: 0.1,        // 10% per proof (10 proofs = full payment)
-            vrf_grace_period_epochs: 3,    // 3 epochs (VRF reveal_depth is 10)
+            proof_grace_period: 5,      // 5 epochs
+            slash_percentage: 0.1,      // 10% slash
+            chunks_per_challenge: 3,    // 3 chunks
+            payment_per_proof: 0.1,     // 10% per proof (10 proofs = full payment)
+            vrf_grace_period_epochs: 3, // 3 epochs (VRF reveal_depth is 10)
         }
     }
 }
@@ -184,11 +184,7 @@ impl ProofCycleManager {
     /// Wait for finality of storage proof
     ///
     /// Per PoUW III §7.1: Operational signals MAY accept F1 only
-    pub async fn wait_for_finality(
-        &self,
-        deal_id: u64,
-        timeout: Duration,
-    ) -> Result<Duration> {
+    pub async fn wait_for_finality(&self, deal_id: u64, timeout: Duration) -> Result<Duration> {
         // Get finality adapter or skip if not configured (test mode)
         let adapter = match &self.finality_adapter {
             Some(adapter) => adapter,
@@ -204,14 +200,9 @@ impl ProofCycleManager {
 
         // Get message ID for this proof
         let message_ids = self.proof_message_ids.read().await;
-        let message_id = message_ids
-            .get(&deal_id)
-            .ok_or_else(|| {
-                StorageMarketError::Other(format!(
-                    "Message ID not found for deal {}",
-                    deal_id
-                ))
-            })?;
+        let message_id = message_ids.get(&deal_id).ok_or_else(|| {
+            StorageMarketError::Other(format!("Message ID not found for deal {}", deal_id))
+        })?;
 
         info!(
             deal_id = deal_id,
@@ -225,11 +216,7 @@ impl ProofCycleManager {
             .wait_for_finality(message_id, FinalityPolicy::F1Only, timeout)
             .await
             .map_err(|e| {
-                StorageMarketError::Other(format!(
-                    "Finality timeout for deal {}: {}",
-                    deal_id,
-                    e
-                ))
+                StorageMarketError::Other(format!("Finality timeout for deal {}: {}", deal_id, e))
             })?;
 
         // Extract finality time
@@ -302,10 +289,7 @@ impl ProofCycleManager {
                 // VRF randomness available - use it for unpredictable challenges
                 // Create bindings for parameters to extend lifetimes
                 let deal_id_bytes = deal.deal_id.to_le_bytes();
-                let params: Vec<&[u8]> = vec![
-                    &deal_id_bytes,
-                    &deal.data_cid,
-                ];
+                let params: Vec<&[u8]> = vec![&deal_id_bytes, &deal.data_cid];
 
                 let seed = self
                     .vrf_service
@@ -320,8 +304,7 @@ impl ProofCycleManager {
 
                 info!(
                     deal_id = deal.deal_id,
-                    epoch,
-                    "🎲 Generated VRF-based storage challenge"
+                    epoch, "🎲 Generated VRF-based storage challenge"
                 );
 
                 seed
@@ -333,7 +316,11 @@ impl ProofCycleManager {
                 // H2 Security: Enforce VRF for recent epochs within grace period
                 if epoch_age < self.config.vrf_grace_period_epochs {
                     // Recent epoch - VRF must be available to prevent predictable challenges
-                    #[cfg(all(not(test), not(debug_assertions), not(feature = "allow-deterministic-challenges")))]
+                    #[cfg(all(
+                        not(test),
+                        not(debug_assertions),
+                        not(feature = "allow-deterministic-challenges")
+                    ))]
                     {
                         return Err(StorageMarketError::ChallengeError(format!(
                             "VRF randomness required for epoch {} (age: {}, grace period: {}). \
@@ -414,11 +401,9 @@ impl ProofCycleManager {
 
         // Get pending challenges
         let pending = self.pending_challenges.read().await;
-        let challenges = pending
-            .get(&deal.deal_id)
-            .ok_or_else(|| {
-                StorageMarketError::ChallengeError("No pending challenges".to_string())
-            })?;
+        let challenges = pending.get(&deal.deal_id).ok_or_else(|| {
+            StorageMarketError::ChallengeError("No pending challenges".to_string())
+        })?;
 
         // Verify challenge indices match expected deterministic challenges
         self.verify_challenge_authenticity(&proof, challenges)?;
@@ -434,7 +419,12 @@ impl ProofCycleManager {
         self.challenge_manager
             .open_window(proof_id, current_epoch)
             .await
-            .map_err(|e| StorageMarketError::ChallengeError(format!("Failed to open challenge window: {}", e)))?;
+            .map_err(|e| {
+                StorageMarketError::ChallengeError(format!(
+                    "Failed to open challenge window: {}",
+                    e
+                ))
+            })?;
 
         info!(
             deal_id = deal.deal_id,
@@ -448,7 +438,10 @@ impl ProofCycleManager {
 
         // Store the proof
         let mut proofs = self.proofs.write().await;
-        proofs.entry(deal.deal_id).or_insert_with(Vec::new).push(proof);
+        proofs
+            .entry(deal.deal_id)
+            .or_insert_with(Vec::new)
+            .push(proof);
 
         // Clear pending challenges
         drop(pending);
@@ -479,7 +472,8 @@ impl ProofCycleManager {
                     .map(|p| p.proof_epoch)
                     .unwrap_or(start_epoch);
 
-                let epochs_overdue = current_epoch.saturating_sub(last_proof_epoch + deal.deal_duration_epochs);
+                let epochs_overdue =
+                    current_epoch.saturating_sub(last_proof_epoch + deal.deal_duration_epochs);
 
                 if epochs_overdue > self.config.proof_grace_period {
                     // Slash provider collateral
@@ -642,8 +636,8 @@ impl ProofCycleManager {
     /// - Network sustainability (fund development)
     /// - Economic alignment (disincentivize misbehavior)
     async fn slash_provider(&self, deal: &StorageDeal) -> Result<()> {
-        let slash_base = (deal.provider_collateral.to_base_units() as f64
-            * self.config.slash_percentage) as u64;
+        let slash_base =
+            (deal.provider_collateral.to_base_units() as f64 * self.config.slash_percentage) as u64;
         let slash_amount = AdicAmount::from_base_units(slash_base);
 
         // Transfer slashed funds to treasury
@@ -693,7 +687,10 @@ impl ProofCycleManager {
     /// Finalizes windows that have expired without challenges.
     /// Should be called periodically (e.g., once per epoch).
     pub async fn process_expired_windows(&self, current_epoch: u64) -> Result<usize> {
-        let expired = self.challenge_manager.get_expired_windows(current_epoch).await;
+        let expired = self
+            .challenge_manager
+            .get_expired_windows(current_epoch)
+            .await;
         let count = expired.len();
 
         for window in expired {
@@ -713,8 +710,7 @@ impl ProofCycleManager {
         if count > 0 {
             info!(
                 finalized_count = count,
-                current_epoch,
-                "✅ Finalized expired challenge windows"
+                current_epoch, "✅ Finalized expired challenge windows"
             );
         }
 
@@ -769,7 +765,10 @@ impl ProofCycleManager {
             )
             .await
             .map_err(|e| {
-                StorageMarketError::ChallengeError(format!("Failed to mark window challenged: {}", e))
+                StorageMarketError::ChallengeError(format!(
+                    "Failed to mark window challenged: {}",
+                    e
+                ))
             })?;
 
         // Store fraud proof for later adjudication
@@ -811,15 +810,12 @@ impl ProofCycleManager {
         epoch: u64,
     ) -> Result<adic_challenges::AdjudicationResult> {
         // Retrieve fraud proof
-        let fraud_proof = self
-            .get_fraud_proof(fraud_proof_id)
-            .await
-            .ok_or_else(|| {
-                StorageMarketError::ChallengeError(format!(
-                    "Fraud proof not found: {}",
-                    hex::encode(fraud_proof_id.as_bytes())
-                ))
-            })?;
+        let fraud_proof = self.get_fraud_proof(fraud_proof_id).await.ok_or_else(|| {
+            StorageMarketError::ChallengeError(format!(
+                "Fraud proof not found: {}",
+                hex::encode(fraud_proof_id.as_bytes())
+            ))
+        })?;
 
         // Run adjudication through DisputeAdjudicator
         let result = self
@@ -856,9 +852,14 @@ impl ProofCycleManager {
 
         // Release remaining payment
         let released = self.payments_released.read().await;
-        let total_released = released.get(&deal.deal_id).copied().unwrap_or(AdicAmount::ZERO);
+        let total_released = released
+            .get(&deal.deal_id)
+            .copied()
+            .unwrap_or(AdicAmount::ZERO);
 
-        let remaining_base = deal.client_payment_escrow.to_base_units()
+        let remaining_base = deal
+            .client_payment_escrow
+            .to_base_units()
             .saturating_sub(total_released.to_base_units());
 
         if remaining_base > 0 {
@@ -948,14 +949,9 @@ mod tests {
 
         let storage = Arc::new(adic_economics::storage::MemoryStorage::new());
         let balance_manager = Arc::new(BalanceManager::new(storage));
-        let challenge_manager = Arc::new(ChallengeWindowManager::new(
-            ChallengeConfig::default()
-        ));
+        let challenge_manager = Arc::new(ChallengeWindowManager::new(ChallengeConfig::default()));
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let vrf_service = Arc::new(VRFService::new(
-            Default::default(),
-            rep_tracker
-        ));
+        let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker));
 
         let manager = ProofCycleManager::new_for_testing(
             ProofCycleConfig::default(),
@@ -977,14 +973,9 @@ mod tests {
 
         let storage = Arc::new(adic_economics::storage::MemoryStorage::new());
         let balance_manager = Arc::new(BalanceManager::new(storage));
-        let challenge_manager = Arc::new(ChallengeWindowManager::new(
-            ChallengeConfig::default()
-        ));
+        let challenge_manager = Arc::new(ChallengeWindowManager::new(ChallengeConfig::default()));
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let vrf_service = Arc::new(VRFService::new(
-            Default::default(),
-            rep_tracker
-        ));
+        let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker));
 
         let manager = ProofCycleManager::new_for_testing(
             ProofCycleConfig::default(),
@@ -1010,14 +1001,9 @@ mod tests {
 
         let storage = Arc::new(adic_economics::storage::MemoryStorage::new());
         let balance_manager = Arc::new(BalanceManager::new(storage.clone()));
-        let challenge_manager = Arc::new(ChallengeWindowManager::new(
-            ChallengeConfig::default()
-        ));
+        let challenge_manager = Arc::new(ChallengeWindowManager::new(ChallengeConfig::default()));
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let vrf_service = Arc::new(VRFService::new(
-            Default::default(),
-            rep_tracker
-        ));
+        let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker));
 
         let manager = ProofCycleManager::new_for_testing(
             ProofCycleConfig::default(),
@@ -1047,14 +1033,9 @@ mod tests {
 
         let storage = Arc::new(adic_economics::storage::MemoryStorage::new());
         let balance_manager = Arc::new(BalanceManager::new(storage));
-        let challenge_manager = Arc::new(ChallengeWindowManager::new(
-            ChallengeConfig::default()
-        ));
+        let challenge_manager = Arc::new(ChallengeWindowManager::new(ChallengeConfig::default()));
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let vrf_service = Arc::new(VRFService::new(
-            Default::default(),
-            rep_tracker
-        ));
+        let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker));
 
         let config = ProofCycleConfig {
             slash_percentage: 0.1, // 10% slash
@@ -1094,18 +1075,14 @@ mod tests {
         let provider_balance_after = balance_manager.get_balance(deal.provider).await.unwrap();
         assert_eq!(
             provider_balance_after,
-            provider_balance_before
-                .checked_sub(expected_slash)
-                .unwrap()
+            provider_balance_before.checked_sub(expected_slash).unwrap()
         );
 
         // Verify treasury balance increased
         let treasury_balance_after = balance_manager.get_balance(treasury_addr).await.unwrap();
         assert_eq!(
             treasury_balance_after,
-            treasury_balance_before
-                .checked_add(expected_slash)
-                .unwrap()
+            treasury_balance_before.checked_add(expected_slash).unwrap()
         );
 
         // Verify exact slash amount

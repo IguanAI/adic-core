@@ -14,10 +14,7 @@ pub enum PoUWError {
     InsufficientReputation { required: f64, actual: f64 },
 
     #[error("Insufficient collateral: required {required}, provided {provided}")]
-    InsufficientCollateral {
-        required: String,
-        provided: String,
-    },
+    InsufficientCollateral { required: String, provided: String },
 
     #[error("Task deadline exceeded: deadline {deadline}, current {current}")]
     DeadlineExceeded { deadline: u64, current: u64 },

@@ -7,24 +7,26 @@ use crate::metrics::Metrics;
 use crate::update_manager;
 use crate::wallet::NodeWallet;
 use crate::wallet_registry::WalletRegistry;
+use adic_app_common::{NetworkMetadataRegistry, ParameterStore};
 use adic_consensus::{ConsensusEngine, ReputationChangeEvent};
 use adic_crypto::{BLSThresholdSigner, Keypair, ThresholdConfig};
 use adic_economics::balance::{BalanceChangeEvent, BalanceChangeTypeEvent};
 use adic_economics::{AccountAddress, AdicAmount, EconomicsEngine};
-use adic_finality::{FinalityConfig, FinalityEngine};
+use adic_finality::{FinalityConfig, FinalityEngine, FinalityMetrics};
 use adic_mrw::MrwEngine;
 use adic_network::peer::PeerEvent;
 use adic_network::sync::SyncEvent;
 use adic_network::{NetworkConfig, NetworkEngine};
-use adic_pouw::{BLSCoordinator, BLSCoordinatorConfig, DKGManager, DKGOrchestrator, DKGOrchestratorConfig};
+use adic_pouw::{
+    BLSCoordinator, BLSCoordinatorConfig, DKGManager, DKGOrchestrator, DKGOrchestratorConfig,
+};
 use adic_storage::store::BackendType;
 use adic_storage::{MessageIndex, StorageConfig, StorageEngine, TipManager};
 use adic_types::{
     AdicFeatures, AdicMessage, AdicMeta, AxisId, AxisPhi, EncoderData, EncoderSet, MessageId,
     PublicKey, QpDigits,
 };
-use adic_vrf::{VRFService, VRFConfig};
-use adic_app_common::{NetworkMetadataRegistry, ParameterStore};
+use adic_vrf::{VRFConfig, VRFService};
 use anyhow::Result;
 use chrono::Utc;
 use libp2p::identity::Keypair as LibP2pKeypair;
@@ -34,7 +36,7 @@ use tokio::sync::RwLock;
 use tracing::{debug, error, info, warn};
 
 pub struct AdicNode {
-    config: NodeConfig,
+    pub config: NodeConfig,
     wallet: Arc<NodeWallet>,
     pub wallet_registry: Arc<WalletRegistry>,
     keypair: Keypair,
@@ -211,22 +213,19 @@ impl AdicNode {
 
         // Create finality engine
         let finality_config = FinalityConfig::from(&adic_params);
-        let mut finality_engine = FinalityEngine::new(
-            finality_config,
-            consensus.clone(),
-            storage.clone(),
-        ).await;
+        let mut finality_engine =
+            FinalityEngine::new(finality_config, consensus.clone(), storage.clone()).await;
 
         // Wire metrics to finality engine
-        finality_engine.set_metrics(
-            Arc::new(metrics.finalizations_total.clone()),
-            Arc::new(metrics.kcore_size.clone()),
-            Arc::new(metrics.finality_depth.clone()),
-            Arc::new(metrics.f2_computation_time.clone()),
-            Arc::new(metrics.f2_timeout_count.clone()),
-            Arc::new(metrics.f1_fallback_count.clone()),
-            Arc::new(metrics.finality_method_used.clone()),
-        );
+        finality_engine.set_metrics(FinalityMetrics {
+            finalizations_total: Arc::new(metrics.finalizations_total.clone()),
+            kcore_size: Arc::new(metrics.kcore_size.clone()),
+            finality_depth: Arc::new(metrics.finality_depth.clone()),
+            f2_computation_time: Arc::new(metrics.f2_computation_time.clone()),
+            f2_timeout_count: Arc::new(metrics.f2_timeout_count.clone()),
+            f1_fallback_count: Arc::new(metrics.f1_fallback_count.clone()),
+            finality_method_used: Arc::new(metrics.finality_method_used.clone()),
+        });
 
         let finality = Arc::new(finality_engine);
 
@@ -243,10 +242,8 @@ impl AdicNode {
             reveal_depth,
             genesis_root,
         };
-        let mut vrf_service_instance = VRFService::new(
-            vrf_config,
-            Arc::new(consensus.reputation.clone()),
-        );
+        let mut vrf_service_instance =
+            VRFService::new(vrf_config, Arc::new(consensus.reputation.clone()));
         vrf_service_instance.set_metrics(
             Arc::new(metrics.vrf_commits_total.clone()),
             Arc::new(metrics.vrf_reveals_total.clone()),
@@ -256,7 +253,10 @@ impl AdicNode {
             Arc::new(metrics.vrf_finalize_duration.clone()),
         );
         let vrf_service = Arc::new(vrf_service_instance);
-        info!("🎲 VRF service initialized with reveal depth {}", reveal_depth);
+        info!(
+            "🎲 VRF service initialized with reveal depth {}",
+            reveal_depth
+        );
 
         // Create quorum selector for VRF-based committee selection
         let mut quorum_selector_instance = adic_quorum::QuorumSelector::new(
@@ -414,9 +414,7 @@ impl AdicNode {
                 // Log security information
                 match network_type {
                     crate::genesis::NetworkType::Mainnet => {
-                        info!(
-                            "🔒 MAINNET bootstrap: Using canonical genesis (hash verified)"
-                        );
+                        info!("🔒 MAINNET bootstrap: Using canonical genesis (hash verified)");
                     }
                     crate::genesis::NetworkType::Testnet => {
                         info!("🧪 TESTNET bootstrap: Using custom genesis configuration");
@@ -552,7 +550,8 @@ impl AdicNode {
                 .map_err(|e| anyhow::anyhow!("Invalid genesis manifest: {}", e))?;
 
             // SECURITY: Use enhanced validation with canonical hash enforcement
-            genesis_manifest.config
+            genesis_manifest
+                .config
                 .verify_with_canonical(false) // false = not bootstrap
                 .map_err(|e| anyhow::anyhow!("Genesis validation failed: {}", e))?;
 
@@ -743,9 +742,11 @@ impl AdicNode {
                                 match peer_event {
                                     PeerEvent::PeerConnected(peer_id) => {
                                         // Get peer info to extract address and public key
-                                        let (address, public_key_opt) = {
+                                        let (address, public_key_opt, version) = {
                                             let net = network_clone.read().await;
-                                            if let Some(peer_info) =
+
+                                            // Get address and public key
+                                            let (addr, pk) = if let Some(peer_info) =
                                                 net.peer_manager().get_peer(&peer_id).await
                                             {
                                                 let addr = peer_info
@@ -756,7 +757,21 @@ impl AdicNode {
                                                 (addr, Some(peer_info.public_key))
                                             } else {
                                                 ("unknown".to_string(), None)
-                                            }
+                                            };
+
+                                            // Look up peer version from UpdateProtocol
+                                            let ver = if let Some(update_protocol) =
+                                                net.get_update_protocol()
+                                            {
+                                                let peer_versions = update_protocol
+                                                    .get_peer_current_versions()
+                                                    .await;
+                                                peer_versions.get(&peer_id).cloned()
+                                            } else {
+                                                None
+                                            };
+
+                                            (addr, pk, ver)
                                         };
 
                                         // Node metadata (ASN/region) will be received via handshake
@@ -764,6 +779,7 @@ impl AdicNode {
                                         if public_key_opt.is_some() {
                                             debug!(
                                                 peer_id = %peer_id,
+                                                version = ?version,
                                                 "✅ Peer connected, awaiting handshake metadata"
                                             );
                                         }
@@ -771,13 +787,29 @@ impl AdicNode {
                                         event_bus_clone.emit(NodeEvent::PeerConnected {
                                             peer_id: peer_id.to_string(),
                                             address,
+                                            version,
                                             timestamp: Utc::now(),
                                         });
                                     }
                                     PeerEvent::PeerDisconnected(peer_id) => {
+                                        // Look up version before peer is removed from tracking
+                                        let version = {
+                                            let net = network_clone.read().await;
+                                            if let Some(update_protocol) = net.get_update_protocol()
+                                            {
+                                                let peer_versions = update_protocol
+                                                    .get_peer_current_versions()
+                                                    .await;
+                                                peer_versions.get(&peer_id).cloned()
+                                            } else {
+                                                None
+                                            }
+                                        };
+
                                         event_bus_clone.emit(NodeEvent::PeerDisconnected {
                                             peer_id: peer_id.to_string(),
                                             reason: None,
+                                            version,
                                             timestamp: Utc::now(),
                                         });
                                     }
@@ -890,10 +922,9 @@ impl AdicNode {
 
             // Create BLS coordinator (default committee size 15, threshold 10)
             let bls_config = BLSCoordinatorConfig::default();
-            let threshold_config = ThresholdConfig::new(
-                bls_config.total_members,
-                bls_config.threshold,
-            ).expect("Valid threshold config");
+            let threshold_config =
+                ThresholdConfig::new(bls_config.total_members, bls_config.threshold)
+                    .expect("Valid threshold config");
             let bls_signer = Arc::new(BLSThresholdSigner::new(threshold_config));
             let bls_coordinator = Arc::new(BLSCoordinator::with_dkg(
                 bls_config,
@@ -931,7 +962,11 @@ impl AdicNode {
                 });
             }
 
-            (Some(dkg_manager), Some(bls_coordinator), Some(dkg_orchestrator))
+            (
+                Some(dkg_manager),
+                Some(bls_coordinator),
+                Some(dkg_orchestrator),
+            )
         } else {
             info!("DKG components disabled (network not enabled)");
             (None, None, None)
@@ -961,7 +996,8 @@ impl AdicNode {
                                 "📝 Parameter change detected, emitting to EventBus"
                             );
                             event_bus_clone.emit(NodeEvent::ParameterChanged {
-                                proposal_id: change.proposal_id
+                                proposal_id: change
+                                    .proposal_id
                                     .map(|id| hex::encode(&id[..8]))
                                     .unwrap_or_else(|| "direct".to_string()),
                                 parameter_key: change.key.clone(),
@@ -1035,10 +1071,7 @@ impl AdicNode {
     ///
     /// Requires EscrowManager (built from economics) and ReputationTracker (from consensus).
     #[allow(dead_code)] // Used in tests and available for runtime configuration
-    pub fn with_task_manager(
-        mut self,
-        config: adic_pouw::TaskManagerConfig,
-    ) -> Result<Self> {
+    pub fn with_task_manager(mut self, config: adic_pouw::TaskManagerConfig) -> Result<Self> {
         use adic_app_common::EscrowManager;
 
         // Create EscrowManager using economics balance manager
@@ -1075,9 +1108,7 @@ impl AdicNode {
         );
 
         // Wire finality adapter
-        let finality_adapter = Arc::new(FinalityAdapter::with_defaults(
-            Arc::clone(&self.finality),
-        ));
+        let finality_adapter = Arc::new(FinalityAdapter::with_defaults(Arc::clone(&self.finality)));
         manager = manager.with_finality_adapter(finality_adapter);
 
         // Wire parameter store if available
@@ -1180,7 +1211,8 @@ impl AdicNode {
                 dispute_adjudicator,
             );
             // Inject finality adapter so storage proofs wait on F1 (operational signals)
-            let adapter = adic_app_common::FinalityAdapter::with_defaults(Arc::clone(&self.finality));
+            let adapter =
+                adic_app_common::FinalityAdapter::with_defaults(Arc::clone(&self.finality));
             Arc::new(base.with_finality_adapter(Arc::new(adapter)))
         };
 
@@ -1242,7 +1274,10 @@ impl AdicNode {
             if peer_info.asn.is_some() || peer_info.region.is_some() {
                 let metadata = adic_app_common::NodeNetworkInfo {
                     asn: peer_info.asn.unwrap_or(0),
-                    region: peer_info.region.clone().unwrap_or_else(|| "unknown".to_string()),
+                    region: peer_info
+                        .region
+                        .clone()
+                        .unwrap_or_else(|| "unknown".to_string()),
                     metadata: std::collections::HashMap::new(),
                 };
 
@@ -1269,9 +1304,7 @@ impl AdicNode {
     /// - Are alive (connected and seen within last 5 minutes)
     /// - Have network metadata (ASN, region)
     /// - Meet minimum reputation threshold from consensus
-    pub async fn get_eligible_quorum_nodes(
-        &self,
-    ) -> anyhow::Result<Vec<adic_quorum::NodeInfo>> {
+    pub async fn get_eligible_quorum_nodes(&self) -> anyhow::Result<Vec<adic_quorum::NodeInfo>> {
         let network = match &self.network {
             Some(net) => net,
             None => return Ok(Vec::new()), // No network, no peers
@@ -1281,7 +1314,10 @@ impl AdicNode {
 
         // Get alive peers with metadata (filters by liveness and metadata presence)
         let max_age = std::time::Duration::from_secs(300); // 5 minutes
-        let alive_peers = net.peer_manager().get_alive_peers_with_metadata(max_age).await;
+        let alive_peers = net
+            .peer_manager()
+            .get_alive_peers_with_metadata(max_age)
+            .await;
 
         let mut eligible_nodes = Vec::new();
 
@@ -1677,12 +1713,7 @@ impl AdicNode {
         // 3. Select d+1 parents using MRW
         let parents = self
             .mrw
-            .select_parents(
-                &features,
-                &tips,
-                &self.storage,
-                &self.consensus,
-            )
+            .select_parents(&features, &tips, &self.storage, &self.consensus)
             .await?;
 
         // 3. Validate transfer if provided (before escrowing deposit)
@@ -1995,11 +2026,16 @@ impl AdicNode {
                     if !parent_axis_features.is_empty() {
                         // New strategy: Find the geometric median of the parent features on this axis.
                         // This ensures the new feature is centrally located with respect to all parents.
-                        let max_digits = parent_axis_features.iter().map(|d| d.digits.len()).max().unwrap_or(0);
+                        let max_digits = parent_axis_features
+                            .iter()
+                            .map(|d| d.digits.len())
+                            .max()
+                            .unwrap_or(0);
                         let mut new_digits = Vec::with_capacity(max_digits);
 
                         for i in 0..max_digits {
-                            let mut digits_at_pos: Vec<u8> = parent_axis_features.iter()
+                            let mut digits_at_pos: Vec<u8> = parent_axis_features
+                                .iter()
                                 .map(|d| d.digits.get(i).copied().unwrap_or(0))
                                 .collect();
                             digits_at_pos.sort();
@@ -2476,9 +2512,7 @@ impl AdicNode {
                         revealer: hex::encode(vrf_reveal.public_key.as_bytes()),
                         commit_id: hex::encode(vrf_reveal.ref_commit.as_bytes()),
                         target_epoch: vrf_reveal.target_epoch,
-                        vrf_proof_hash: hex::encode(
-                            blake3::hash(&vrf_reveal.vrf_proof).as_bytes(),
-                        ),
+                        vrf_proof_hash: hex::encode(blake3::hash(&vrf_reveal.vrf_proof).as_bytes()),
                         timestamp: Utc::now(),
                     });
                 }
@@ -3028,8 +3062,12 @@ impl AdicNode {
 
         // Convert adic_types::ProposalClass to adic_governance::types::ProposalClass
         let gov_class = match class {
-            adic_types::ProposalClass::Constitutional => adic_governance::types::ProposalClass::Constitutional,
-            adic_types::ProposalClass::Operational => adic_governance::types::ProposalClass::Operational,
+            adic_types::ProposalClass::Constitutional => {
+                adic_governance::types::ProposalClass::Constitutional
+            }
+            adic_types::ProposalClass::Operational => {
+                adic_governance::types::ProposalClass::Operational
+            }
         };
 
         // Compute proposal ID using canonical JSON for deterministic hashing
@@ -3063,7 +3101,8 @@ impl AdicNode {
 
         // Calculate voting end timestamp (voting_duration from config)
         let voting_duration = std::time::Duration::from_secs(7 * 24 * 3600); // 7 days
-        let voting_end_timestamp = chrono::Utc::now() + chrono::Duration::from_std(voting_duration)?;
+        let voting_end_timestamp =
+            chrono::Utc::now() + chrono::Duration::from_std(voting_duration)?;
 
         // Create proposal struct
         let proposal = adic_governance::types::GovernanceProposal {
@@ -3288,7 +3327,10 @@ impl AdicNode {
         receipt: &adic_governance::types::GovernanceReceipt,
         finalized_epoch: u64,
     ) -> Result<MessageId> {
-        use adic_types::{GovernanceReceiptContent, MessageContent, QuorumStats as TypesQuorumStats, VoteResult as TypesVoteResult};
+        use adic_types::{
+            GovernanceReceiptContent, MessageContent, QuorumStats as TypesQuorumStats,
+            VoteResult as TypesVoteResult,
+        };
 
         // Convert BLS signature to bytes
         let threshold_bls_sig = receipt
@@ -3404,21 +3446,21 @@ impl AdicNode {
 
         // Configure committee selection parameters
         let config = adic_quorum::QuorumConfig {
-            min_reputation: 50.0,      // Minimum reputation for eligibility
-            members_per_axis: 5,       // 5 members per axis (3 axes = 15 total)
-            total_size: 15,            // DKG committee size
-            max_per_asn: 2,            // Max 2 members from same ASN
-            max_per_region: 3,         // Max 3 members from same region
+            min_reputation: 50.0, // Minimum reputation for eligibility
+            members_per_axis: 5,  // 5 members per axis (3 axes = 15 total)
+            total_size: 15,       // DKG committee size
+            max_per_asn: 2,       // Max 2 members from same ASN
+            max_per_region: 3,    // Max 3 members from same region
             domain_separator: "dkg_committee".to_string(),
-            num_axes: 3,               // 3-axis selection per ADIC-DAG
+            num_axes: 3, // 3-axis selection per ADIC-DAG
         };
 
         // Use VRF-based selection for unpredictable, fair committee formation
-        let quorum_result = match self.quorum_selector.select_committee(
-            epoch_id,
-            &config,
-            eligible_nodes,
-        ).await {
+        let quorum_result = match self
+            .quorum_selector
+            .select_committee(epoch_id, &config, eligible_nodes)
+            .await
+        {
             Ok(result) => result,
             Err(e) => {
                 warn!(
@@ -3431,14 +3473,14 @@ impl AdicNode {
         };
 
         // Extract PublicKeys for DKG ceremony
-        let committee_members: Vec<PublicKey> = quorum_result
-            .members
-            .iter()
-            .map(|m| m.public_key)
-            .collect();
+        let committee_members: Vec<PublicKey> =
+            quorum_result.members.iter().map(|m| m.public_key).collect();
 
         if committee_members.is_empty() {
-            debug!(epoch_id, "No committee members selected after diversity enforcement");
+            debug!(
+                epoch_id,
+                "No committee members selected after diversity enforcement"
+            );
             return Ok(());
         }
 
@@ -3472,10 +3514,7 @@ impl AdicNode {
             }
         }
 
-        info!(
-            epoch_id,
-            "📤 DKG commitment broadcasted via gossip"
-        );
+        info!(epoch_id, "📤 DKG commitment broadcasted via gossip");
 
         Ok(())
     }
@@ -3562,7 +3601,10 @@ impl AdicNode {
         };
 
         match dkg_msg {
-            adic_network::protocol::DKGMessage::Commitment { epoch_id, commitment } => {
+            adic_network::protocol::DKGMessage::Commitment {
+                epoch_id,
+                commitment,
+            } => {
                 debug!(
                     epoch_id,
                     participant_id = commitment.participant_id,

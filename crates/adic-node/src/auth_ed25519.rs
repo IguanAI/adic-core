@@ -49,7 +49,7 @@ impl Default for Ed25519AuthConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            max_timestamp_age: 300, // 5 minutes
+            max_timestamp_age: 300,   // 5 minutes
             allow_future_seconds: 60, // 1 minute clock skew
         }
     }
@@ -91,21 +91,26 @@ pub enum Ed25519AuthError {
 impl IntoResponse for Ed25519AuthError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
-            Ed25519AuthError::MissingHeader(header) => {
-                (StatusCode::UNAUTHORIZED, format!("Missing header: {}", header))
-            }
-            Ed25519AuthError::InvalidHex(err) => {
-                (StatusCode::BAD_REQUEST, format!("Invalid hex encoding: {}", err))
-            }
-            Ed25519AuthError::InvalidPublicKey(err) => {
-                (StatusCode::BAD_REQUEST, format!("Invalid public key: {}", err))
-            }
-            Ed25519AuthError::InvalidSignature => {
-                (StatusCode::UNAUTHORIZED, "Signature verification failed".to_string())
-            }
-            Ed25519AuthError::InvalidTimestamp(err) => {
-                (StatusCode::BAD_REQUEST, format!("Invalid timestamp: {}", err))
-            }
+            Ed25519AuthError::MissingHeader(header) => (
+                StatusCode::UNAUTHORIZED,
+                format!("Missing header: {}", header),
+            ),
+            Ed25519AuthError::InvalidHex(err) => (
+                StatusCode::BAD_REQUEST,
+                format!("Invalid hex encoding: {}", err),
+            ),
+            Ed25519AuthError::InvalidPublicKey(err) => (
+                StatusCode::BAD_REQUEST,
+                format!("Invalid public key: {}", err),
+            ),
+            Ed25519AuthError::InvalidSignature => (
+                StatusCode::UNAUTHORIZED,
+                "Signature verification failed".to_string(),
+            ),
+            Ed25519AuthError::InvalidTimestamp(err) => (
+                StatusCode::BAD_REQUEST,
+                format!("Invalid timestamp: {}", err),
+            ),
             Ed25519AuthError::TimestampTooOld => (
                 StatusCode::UNAUTHORIZED,
                 "Request timestamp too old (possible replay attack)".to_string(),
@@ -114,9 +119,10 @@ impl IntoResponse for Ed25519AuthError {
                 StatusCode::UNAUTHORIZED,
                 "Request timestamp in future (clock skew)".to_string(),
             ),
-            Ed25519AuthError::InternalError => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "Internal error".to_string())
-            }
+            Ed25519AuthError::InternalError => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal error".to_string(),
+            ),
         };
 
         (status, message).into_response()
@@ -184,9 +190,9 @@ where
             .ok_or(Ed25519AuthError::MissingHeader("X-ADIC-Signature"))?;
 
         // Parse timestamp
-        let timestamp: i64 = timestamp_str
-            .parse()
-            .map_err(|_| Ed25519AuthError::InvalidTimestamp("Failed to parse timestamp".to_string()))?;
+        let timestamp: i64 = timestamp_str.parse().map_err(|_| {
+            Ed25519AuthError::InvalidTimestamp("Failed to parse timestamp".to_string())
+        })?;
 
         // Validate timestamp (replay protection)
         let now = SystemTime::now()
@@ -205,11 +211,11 @@ where
         }
 
         // Decode public key and signature
-        let pubkey_bytes = hex::decode(public_key_hex)
-            .map_err(|e| Ed25519AuthError::InvalidHex(e.to_string()))?;
+        let pubkey_bytes =
+            hex::decode(public_key_hex).map_err(|e| Ed25519AuthError::InvalidHex(e.to_string()))?;
 
-        let sig_bytes = hex::decode(signature_hex)
-            .map_err(|e| Ed25519AuthError::InvalidHex(e.to_string()))?;
+        let sig_bytes =
+            hex::decode(signature_hex).map_err(|e| Ed25519AuthError::InvalidHex(e.to_string()))?;
 
         if pubkey_bytes.len() != 32 {
             return Err(Ed25519AuthError::InvalidPublicKey(format!(
@@ -320,7 +326,10 @@ mod tests {
         Request::builder()
             .method(method)
             .uri(uri)
-            .header("X-ADIC-PublicKey", hex::encode(keypair.public_key().as_bytes()))
+            .header(
+                "X-ADIC-PublicKey",
+                hex::encode(keypair.public_key().as_bytes()),
+            )
             .header("X-ADIC-Timestamp", timestamp.to_string())
             .header("X-ADIC-Signature", hex::encode(signature.as_bytes()))
             .body(Body::empty())
@@ -468,7 +477,10 @@ mod tests {
         let request = Request::builder()
             .method("GET")
             .uri("/protected")
-            .header("X-ADIC-PublicKey", hex::encode(keypair2.public_key().as_bytes()))
+            .header(
+                "X-ADIC-PublicKey",
+                hex::encode(keypair2.public_key().as_bytes()),
+            )
             .header("X-ADIC-Timestamp", now.to_string())
             .header("X-ADIC-Signature", hex::encode(signature.as_bytes()))
             .body(Body::empty())

@@ -7,8 +7,8 @@
 //! - Viewing proposal details
 //! - Displaying governance parameters
 
-use anyhow::{anyhow, Result};
 use adic_types::{Ballot, ProposalClass};
+use anyhow::{anyhow, Result};
 use std::path::PathBuf;
 use tracing::info;
 
@@ -25,20 +25,22 @@ pub async fn handle_propose(
     info!("📝 Submitting governance proposal");
 
     // Parse parameter keys (comma-separated)
-    let param_keys: Vec<String> = params
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .collect();
+    let param_keys: Vec<String> = params.split(',').map(|s| s.trim().to_string()).collect();
 
     // Parse values JSON
-    let new_values: serde_json::Value = serde_json::from_str(&values)
-        .map_err(|e| anyhow!("Invalid JSON for values: {}", e))?;
+    let new_values: serde_json::Value =
+        serde_json::from_str(&values).map_err(|e| anyhow!("Invalid JSON for values: {}", e))?;
 
     // Parse proposal class
     let proposal_class = match class.to_lowercase().as_str() {
         "constitutional" => ProposalClass::Constitutional,
         "operational" => ProposalClass::Operational,
-        _ => return Err(anyhow!("Invalid class: {}. Must be 'constitutional' or 'operational'", class)),
+        _ => {
+            return Err(anyhow!(
+                "Invalid class: {}. Must be 'constitutional' or 'operational'",
+                class
+            ))
+        }
     };
 
     println!("📝 Governance Proposal");
@@ -69,7 +71,10 @@ pub async fn handle_propose(
     println!("  Status: Voting");
     println!();
     println!("Track your proposal:");
-    println!("  adic governance show --proposal-id {}", hex::encode(proposal_id));
+    println!(
+        "  adic governance show --proposal-id {}",
+        hex::encode(proposal_id)
+    );
 
     Ok(())
 }
@@ -84,8 +89,8 @@ pub async fn handle_vote(
     info!("🗳️  Casting vote");
 
     // Parse proposal ID (hex)
-    let proposal_id_bytes = hex::decode(&proposal_id)
-        .map_err(|e| anyhow!("Invalid proposal ID hex: {}", e))?;
+    let proposal_id_bytes =
+        hex::decode(&proposal_id).map_err(|e| anyhow!("Invalid proposal ID hex: {}", e))?;
 
     if proposal_id_bytes.len() != 32 {
         return Err(anyhow!("Proposal ID must be 32 bytes (64 hex chars)"));
@@ -99,7 +104,12 @@ pub async fn handle_vote(
         "yes" => Ballot::Yes,
         "no" => Ballot::No,
         "abstain" => Ballot::Abstain,
-        _ => return Err(anyhow!("Invalid ballot: {}. Must be 'yes', 'no', or 'abstain'", ballot)),
+        _ => {
+            return Err(anyhow!(
+                "Invalid ballot: {}. Must be 'yes', 'no', or 'abstain'",
+                ballot
+            ))
+        }
     };
 
     println!("🗳️  Vote");
@@ -111,7 +121,9 @@ pub async fn handle_vote(
     let node = load_node(config_path).await?;
 
     // Cast vote
-    let message_id = node.vote_on_proposal(proposal_id_array, vote_ballot).await?;
+    let message_id = node
+        .vote_on_proposal(proposal_id_array, vote_ballot)
+        .await?;
 
     println!("✅ Vote cast successfully!");
     println!("  Message ID: {:?}", message_id);
@@ -169,8 +181,10 @@ pub async fn handle_list(
     }
 
     // Print table header
-    println!("{:<20} {:<16} {:<12} {:>10} {:>10}",
-        "Proposal ID", "Status", "Class", "Yes", "No");
+    println!(
+        "{:<20} {:<16} {:<12} {:>10} {:>10}",
+        "Proposal ID", "Status", "Class", "Yes", "No"
+    );
     println!("{}", "=".repeat(70));
 
     // Get count before consuming
@@ -204,8 +218,8 @@ pub async fn handle_show(
     info!("🔍 Showing proposal: {}", proposal_id);
 
     // Parse proposal ID (hex)
-    let proposal_id_bytes = hex::decode(&proposal_id)
-        .map_err(|e| anyhow!("Invalid proposal ID hex: {}", e))?;
+    let proposal_id_bytes =
+        hex::decode(&proposal_id).map_err(|e| anyhow!("Invalid proposal ID hex: {}", e))?;
 
     if proposal_id_bytes.len() != 32 {
         return Err(anyhow!("Proposal ID must be 32 bytes (64 hex chars)"));
@@ -264,17 +278,17 @@ pub async fn handle_show(
         println!("Percentages:");
         println!("  Yes:     {:>6.1}%", (proposal.tally_yes / total) * 100.0);
         println!("  No:      {:>6.1}%", (proposal.tally_no / total) * 100.0);
-        println!("  Abstain: {:>6.1}%", (proposal.tally_abstain / total) * 100.0);
+        println!(
+            "  Abstain: {:>6.1}%",
+            (proposal.tally_abstain / total) * 100.0
+        );
     }
 
     Ok(())
 }
 
 /// Handle parameters command
-pub async fn handle_parameters(
-    _network: String,
-    config_path: Option<PathBuf>,
-) -> Result<()> {
+pub async fn handle_parameters(_network: String, config_path: Option<PathBuf>) -> Result<()> {
     info!("⚙️  Showing governance parameters");
 
     println!("⚙️  Current Governance Parameters");

@@ -288,7 +288,10 @@ async fn test_three_node_finality() {
                 break;
             }
         }
-        assert!(ok, "Node 0 should report at least one connected peer (Node 1)");
+        assert!(
+            ok,
+            "Node 0 should report at least one connected peer (Node 1)"
+        );
     }
 
     sleep(Duration::from_millis(500)).await;
@@ -311,7 +314,10 @@ async fn test_three_node_finality() {
                 break;
             }
         }
-        assert!(ok, "Node 1 should report at least one connected peer (Node 2)");
+        assert!(
+            ok,
+            "Node 1 should report at least one connected peer (Node 2)"
+        );
     }
 
     sleep(Duration::from_millis(500)).await;
@@ -334,7 +340,10 @@ async fn test_three_node_finality() {
                 break;
             }
         }
-        assert!(ok, "Node 2 should report at least one connected peer (Node 0)");
+        assert!(
+            ok,
+            "Node 2 should report at least one connected peer (Node 0)"
+        );
     }
 
     sleep(Duration::from_millis(500)).await;

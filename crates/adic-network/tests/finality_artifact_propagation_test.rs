@@ -209,10 +209,7 @@ impl TestNode {
     }
 
     async fn get_finality_artifact_gate(&self, msg_id: &MessageId) -> Option<FinalityGate> {
-        self.finality
-            .get_artifact(msg_id)
-            .await
-            .map(|a| a.gate)
+        self.finality.get_artifact(msg_id).await.map(|a| a.gate)
     }
 
     async fn shutdown(&self) -> Result<(), Box<dyn std::error::Error>> {
@@ -388,10 +385,7 @@ async fn test_finality_artifact_broadcast() {
             let gate_1 = node1.get_finality_artifact_gate(msg_id).await;
 
             if let (Some(g0), Some(g1)) = (gate_0, gate_1) {
-                assert_eq!(
-                    g0, g1,
-                    "Artifact gate type should match across nodes"
-                );
+                assert_eq!(g0, g1, "Artifact gate type should match across nodes");
                 info!("✅ Artifact gate type {:?} matches on both nodes", g0);
             }
         }
@@ -627,10 +621,7 @@ async fn test_finality_artifact_validity() {
             );
 
             // Verify artifact is valid
-            assert!(
-                artifact0.is_valid(),
-                "Artifact on node 0 should be valid"
-            );
+            assert!(artifact0.is_valid(), "Artifact on node 0 should be valid");
 
             // Wait for propagation to node 1
             let mut artifact1_valid = false;

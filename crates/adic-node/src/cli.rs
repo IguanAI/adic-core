@@ -149,13 +149,8 @@ pub async fn run_local_test(count: usize) -> Result<()> {
 
         // Select parents using MRW (if enough tips available)
         let parents = if tips.len() >= (params.d + 1) as usize {
-            mrw.select_parents(
-                &features,
-                &tips,
-                &storage,
-                &consensus,
-            )
-            .await?
+            mrw.select_parents(&features, &tips, &storage, &consensus)
+                .await?
         } else {
             // Bootstrap phase - use all available tips
             tips

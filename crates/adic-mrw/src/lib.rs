@@ -106,7 +106,8 @@ impl MrwEngine {
             match storage.get_message(tip_id).await {
                 Ok(Some(tip_msg)) => {
                     // Get LIVE reputation for the tip proposer
-                    let reputation = consensus.reputation
+                    let reputation = consensus
+                        .reputation
                         .get_reputation(&tip_msg.proposer_pk)
                         .await;
                     tracing::debug!(
@@ -179,7 +180,7 @@ impl MrwEngine {
         let selector = self.selector.read().await;
         let weight_calc = self.weight_calc.read().await;
         let (selected, trace) = selector
-            .select_parents(features, candidates, &*weight_calc)
+            .select_parents(features, candidates, &weight_calc)
             .await?;
 
         // Store the trace for debugging

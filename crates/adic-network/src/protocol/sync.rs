@@ -479,8 +479,8 @@ impl SyncProtocol {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use adic_storage::{StorageConfig, StorageEngine, store::BackendType};
-    use adic_types::{AdicFeatures, AdicMeta, AdicMessage, AxisPhi, QpDigits, PublicKey};
+    use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
+    use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AxisPhi, PublicKey, QpDigits};
     use chrono::Utc;
 
     fn create_test_storage() -> Arc<StorageEngine> {
@@ -543,7 +543,7 @@ mod tests {
         let protocol = SyncProtocol::new(config, storage);
 
         // Test GetMessages request
-        let request = SyncRequest::GetMessages(vec![msg1.id.clone(), msg2.id.clone()]);
+        let request = SyncRequest::GetMessages(vec![msg1.id, msg2.id]);
         let response = protocol.handle_request(request).await;
 
         match response {
@@ -572,7 +572,7 @@ mod tests {
         storage.store_message(&genesis).await.unwrap();
 
         let msg1 = AdicMessage::new(
-            vec![genesis.id.clone()],
+            vec![genesis.id],
             AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(2, 3, 5))]),
             AdicMeta::new(Utc::now()),
             PublicKey::from_bytes([1; 32]),
@@ -581,7 +581,7 @@ mod tests {
         storage.store_message(&msg1).await.unwrap();
 
         let msg2 = AdicMessage::new(
-            vec![msg1.id.clone()],
+            vec![msg1.id],
             AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(3, 3, 5))]),
             AdicMeta::new(Utc::now()),
             PublicKey::from_bytes([2; 32]),
@@ -593,14 +593,14 @@ mod tests {
 
         // Test GetAncestors request
         let request = SyncRequest::GetAncestors {
-            message_id: msg2.id.clone(),
+            message_id: msg2.id,
             depth: 5,
         };
         let response = protocol.handle_request(request).await;
 
         match response {
             SyncResponse::Ancestors(ancestors) => {
-                assert!(ancestors.len() >= 1); // Should include at least msg1
+                assert!(!ancestors.is_empty()); // Should include at least msg1
                 assert!(ancestors.iter().any(|m| m.id == msg1.id));
             }
             _ => panic!("Expected Ancestors response"),
@@ -665,7 +665,7 @@ mod tests {
         let protocol = SyncProtocol::new(config, storage);
 
         // Test GetProof request
-        let request = SyncRequest::GetProof(msg.id.clone());
+        let request = SyncRequest::GetProof(msg.id);
         let response = protocol.handle_request(request).await;
 
         match response {

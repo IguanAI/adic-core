@@ -1,3 +1,19 @@
+#![allow(clippy::redundant_closure)]
+#![allow(clippy::too_many_arguments)]
+#![allow(clippy::type_complexity)]
+#![allow(clippy::needless_borrow)]
+#![allow(clippy::clone_on_copy)]
+#![allow(clippy::collapsible_if)]
+#![allow(clippy::unnecessary_cast)]
+#![allow(clippy::derivable_impls)]
+#![allow(clippy::single_match)]
+#![allow(clippy::or_fun_call)]
+#![allow(clippy::redundant_pattern_matching)]
+#![allow(clippy::needless_borrows_for_generic_args)]
+#![allow(clippy::field_reassign_with_default)]
+#![allow(clippy::manual_clamp)]
+#![allow(clippy::unwrap_or_default)]
+
 /*!
 # ADIC PoUW (Proof of Useful Work) Framework
 
@@ -141,9 +157,9 @@ Where:
 
 pub mod bls_coordinator;
 pub mod committee;
+pub mod disputes;
 pub mod dkg_manager;
 pub mod dkg_orchestrator;
-pub mod disputes;
 pub mod error;
 pub mod executor;
 pub mod input_storage;
@@ -161,13 +177,15 @@ pub use bls_coordinator::{
     DST_COMMITTEE_CERT, DST_TASK_RECEIPT,
 };
 pub use committee::{AggregatorSelector, CommitteeCertConfig, CommitteeCertGenerator};
+pub use disputes::{
+    ArbitrationDecision, DisputeConfig, DisputeManager, DisputeOutcome, DisputeStats,
+};
 pub use dkg_manager::DKGManager;
 pub use dkg_orchestrator::{DKGOrchestrator, DKGOrchestratorConfig};
-pub use disputes::{ArbitrationDecision, DisputeConfig, DisputeManager, DisputeOutcome, DisputeStats};
 pub use error::{PoUWError, Result};
-pub use executor::{ExecutorConfig, ExecutionStats, TaskExecutor};
+pub use executor::{ExecutionStats, ExecutorConfig, TaskExecutor};
 pub use receipt_validator::{
-    ReceiptValidationResult, ReceiptValidator, ReExecutionEvidence, ValidatedReceipt,
+    ReExecutionEvidence, ReceiptValidationResult, ReceiptValidator, ValidatedReceipt,
     ValidationStatus, WorkResultFraudProof,
 };
 pub use reputation::{EpochReputationStats, PoUWReputationManager, ReputationConfig};

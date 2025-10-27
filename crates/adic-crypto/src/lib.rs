@@ -18,16 +18,14 @@ use std::num::NonZeroUsize;
 use std::sync::Mutex;
 
 pub use bls::{
-    BLSError, BLSSignature, BLSSignatureShare,
-    BLSThresholdSigner, ThresholdConfig, dst, generate_threshold_keys,
-};
-pub use dkg::{
-    DKGCeremony, DKGCommitment, DKGResult, DKGShare, DKGState, ParticipantId,
+    dst, generate_threshold_keys, BLSError, BLSSignature, BLSSignatureShare, BLSThresholdSigner,
+    ThresholdConfig,
 };
 pub use consensus_crypto::{
     CertificateValidator, ConflictResolutionProof, ConflictResolver, ConsensusValidator,
     FinalityCertificate, HomologyProof, KCoreProof,
 };
+pub use dkg::{DKGCeremony, DKGCommitment, DKGResult, DKGShare, DKGState, ParticipantId};
 pub use feature_crypto::{
     FeatureCommitment, FeatureEncoder, FeatureProof, FeatureProver, ProofType,
 };

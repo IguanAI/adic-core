@@ -28,7 +28,9 @@ pub trait InputStore: Send + Sync {
     fn get_input<'a, 'async_trait>(
         &'a self,
         input_hash: &'a Hash,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Vec<u8>>>> + Send + 'async_trait>>
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Option<Vec<u8>>>> + Send + 'async_trait>,
+    >
     where
         'a: 'async_trait,
         Self: 'async_trait;
@@ -84,7 +86,9 @@ impl InputStore for ContentAddressedInputStore {
     fn get_input<'a, 'async_trait>(
         &'a self,
         input_hash: &'a Hash,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Vec<u8>>>> + Send + 'async_trait>>
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Option<Vec<u8>>>> + Send + 'async_trait>,
+    >
     where
         'a: 'async_trait,
         Self: 'async_trait,
@@ -161,7 +165,11 @@ impl ContentAddressedInputStore {
 
     async fn has_input_impl(&self, input_hash: &Hash) -> Result<bool> {
         let message_id = Self::hash_to_message_id(input_hash);
-        let exists = self.backend.get_metadata(&message_id, "input").await?.is_some();
+        let exists = self
+            .backend
+            .get_metadata(&message_id, "input")
+            .await?
+            .is_some();
         Ok(exists)
     }
 }
@@ -228,7 +236,10 @@ mod tests {
         // Should fail with hash mismatch
         let result = store.store_input(&wrong_hash, input_data).await;
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("hash does not match"));
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("hash does not match"));
     }
 
     #[tokio::test]
@@ -252,7 +263,10 @@ mod tests {
         // Should fail integrity check
         let result = store.get_input(&input_hash).await;
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("integrity check failed"));
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("integrity check failed"));
     }
 
     #[tokio::test]

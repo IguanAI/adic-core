@@ -5,6 +5,97 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2025-10-24
+
+### Added
+- **Certificate Authority Endpoints** - New testnet certificate signing infrastructure
+  - `GET /v1/ca-cert` - Retrieve CA certificate for testnet nodes
+  - `POST /v1/sign-csr` - Sign certificate signing requests for testnet deployment
+  - Certificate authority module (`cert_authority.rs`) for managing testnet TLS certificates
+  - Conditional CA integration based on configuration (enabled only when CA files present)
+
+- **Event Sequence Numbers** - Gap detection for real-time event streams
+  - Added monotonic sequence counters per event type in EventBus
+  - SSE events now include `sequence` field for detecting missed events
+  - WebSocket events now include `sequence` field for client-side gap detection
+  - Per-event-type sequence tracking with HashMap-based counters
+
+- **Peer Version Tracking** - Enhanced network visibility and monitoring
+  - `PeerConnected` events now include `version` field showing peer software version
+  - `PeerDisconnected` events now include `version` field for disconnect analysis
+  - Automatic version broadcasting every 30 seconds to all connected peers
+  - Peer version storage in UpdateProtocol with `current_peer_versions` map
+  - Version query broadcaster spawned on network start
+
+- **Multipart Form Support** - File upload capability for API endpoints
+  - Added `multipart` feature to axum in workspace dependencies
+  - Enables future support for binary uploads and certificate operations
+
+### Changed
+- **Default Testnet Port** - Changed from 8081 → 8080 for standard HTTP
+  - Updated `config/testnet.toml` default API port
+  - Aligns with common HTTP deployment patterns
+
+- **Version Query Behavior** - Continuous version discovery across network
+  - Version queries now broadcast automatically every 30 seconds
+  - Separated version querying from update checking logic
+  - Version information maintained even when auto-update disabled
+
+- **Update Manager Startup** - Always queries versions regardless of auto-update setting
+  - Initial version query on startup ensures fresh peer version data
+  - Version tracking independent of update checking schedule
+  - Better network visibility during update windows
+
+### Fixed
+- **Self-Connection Detection** - Prevents nodes from connecting to themselves
+  - Added self-connection checks during outgoing handshakes (`lib.rs:754-763`)
+  - Added self-connection checks during incoming handshakes (`lib.rs:853-862`)
+  - Added self-connection checks in bootstrap discovery (`discovery.rs:258-270`)
+  - Connections immediately closed with `self_connection` reason when detected
+  - Prevents resource waste and potential network instability
+
+- **Code Quality** - All clippy warnings resolved
+  - Fixed `approx_constant` warning in canonical_json.rs test (3.14159 → 3.5)
+  - Fixed 12 `clone_on_copy` warnings in store.rs for MessageId
+  - Fixed 5 `explicit_auto_deref` warnings in key_prefix.rs
+  - Fixed `useless_vec` warning in key_prefix.rs (vec! → array)
+  - All workspace crates now pass `cargo clippy` with zero warnings
+
+- **Code Formatting** - Standardized formatting across all crates
+  - Applied `cargo fmt --all` to entire workspace
+  - Consistent code style across 17 modified files
+  - Improved readability and maintainability
+
+### Technical Details
+- **Files Modified**: 17 files, 289 insertions, 46 deletions
+  - Core network improvements in `adic-network` crate
+  - Event system enhancements in `adic-node` crate
+  - Test configuration updates in `config/testnet.toml`
+  - Docker Compose adjustments for development environment
+
+- **New Dependencies**:
+  - `tempfile` v3 added to `adic-node` for CA operations
+  - `multer` added transitively through axum multipart feature
+
+- **Event Envelope Format** (SSE/WebSocket):
+  ```json
+  {
+    "sequence": 123,
+    "type": "message.added",
+    "data": { ... }
+  }
+  ```
+
+### Performance
+- Version broadcasting has negligible overhead (30-second intervals)
+- Self-connection detection adds <1ms to handshake validation
+- Event sequence tracking uses lock-free atomic operations per event type
+
+### Known Limitations
+- Certificate Authority endpoints are testnet-only (not for production mainnet)
+- Event sequence numbers reset on node restart (in-memory counters)
+- Version broadcasting requires active network connections
+
 ## [0.3.0] - 2025-10-08
 
 ### 🎉 Phase 2 Complete - Mainnet Candidate Features

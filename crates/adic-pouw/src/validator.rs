@@ -3,8 +3,7 @@ use crate::executor::TaskExecutor;
 use crate::input_storage::InputStore;
 use crate::task_storage::TaskStore;
 use crate::types::{
-    Hash, ProofType, TaskId, ValidationEvidence, ValidationReport, ValidationResult,
-    WorkResult,
+    Hash, ProofType, TaskId, ValidationEvidence, ValidationReport, ValidationResult, WorkResult,
 };
 use adic_app_common::{FinalityAdapter, FinalityPolicy};
 use adic_quorum::QuorumSelector;
@@ -122,7 +121,7 @@ impl Default for ValidatorConfig {
     fn default() -> Self {
         Self {
             min_validators: 5,
-            acceptance_threshold: 0.67, // 2/3 majority
+            acceptance_threshold: 0.67,   // 2/3 majority
             vote_collection_timeout: 300, // 5 minutes
             require_re_execution: true,
         }
@@ -225,7 +224,9 @@ impl ResultValidator {
         // Select validation quorum
         // In production, this would call quorum_selector.select_committee()
         // with proper configuration and eligible nodes
-        let validators = self.select_validators_for_task(task_id, current_epoch).await?;
+        let validators = self
+            .select_validators_for_task(task_id, current_epoch)
+            .await?;
 
         if validators.len() < self.config.min_validators {
             return Err(PoUWError::QuorumNotReached {
@@ -303,11 +304,11 @@ impl ResultValidator {
     ) -> Result<Vec<PublicKey>> {
         // Build quorum config from validator config
         let quorum_config = adic_quorum::QuorumConfig {
-            min_reputation: 50.0,  // Minimum reputation for validators
-            members_per_axis: self.config.min_validators / 3,  // Distribute across 3 axes
+            min_reputation: 50.0, // Minimum reputation for validators
+            members_per_axis: self.config.min_validators / 3, // Distribute across 3 axes
             total_size: self.config.min_validators,
-            max_per_asn: 2,  // Max 2 validators per ASN (Sybil resistance)
-            max_per_region: 3,  // Max 3 validators per region
+            max_per_asn: 2,    // Max 2 validators per ASN (Sybil resistance)
+            max_per_region: 3, // Max 3 validators per region
             domain_separator: format!("ADIC-PoUW-VALIDATOR-TASK-{}", hex::encode(task_id)),
             num_axes: 3,
         };
@@ -323,22 +324,23 @@ impl ResultValidator {
 
                 adic_quorum::NodeInfo {
                     public_key: PublicKey::from_bytes(*hash.as_bytes()),
-                    reputation: 100.0 + (i as f64 * 10.0),  // Mock reputation scores
-                    asn: Some((i % 5) as u32),  // Distribute across 5 ASNs
-                    region: Some(format!("region-{}", i % 3)),  // 3 regions
+                    reputation: 100.0 + (i as f64 * 10.0), // Mock reputation scores
+                    asn: Some((i % 5) as u32),             // Distribute across 5 ASNs
+                    region: Some(format!("region-{}", i % 3)), // 3 regions
                     axis_balls: vec![
-                        vec![(i % 256) as u8],  // Time axis ball
-                        vec![((i * 2) % 256) as u8],  // Topic axis ball
-                        vec![((i * 3) % 256) as u8],  // Region axis ball
+                        vec![(i % 256) as u8],       // Time axis ball
+                        vec![((i * 2) % 256) as u8], // Topic axis ball
+                        vec![((i * 3) % 256) as u8], // Region axis ball
                     ],
                 }
             })
             .collect();
 
         // Select committee using VRF-based quorum selector
-        let quorum_result = self.quorum_selector
+        let quorum_result = self
+            .quorum_selector
             .select_committee(current_epoch, &quorum_config, eligible_nodes)
-            .await?;  // QuorumError automatically converts to PoUWError
+            .await?; // QuorumError automatically converts to PoUWError
 
         // Extract public keys from selected committee members
         let validators: Vec<PublicKey> = quorum_result
@@ -515,11 +517,7 @@ impl ResultValidator {
             let verification_key = &proof.merkle_root;
 
             // Verify the ZK proof
-            let is_valid = verifier.verify(
-                &proof.proof_data,
-                &public_inputs,
-                verification_key,
-            )?;
+            let is_valid = verifier.verify(&proof.proof_data, &public_inputs, verification_key)?;
 
             if !is_valid {
                 debug!("❌ ZK proof verification failed");
@@ -599,10 +597,7 @@ impl ResultValidator {
     ///
     /// This method will actually re-execute the task if an executor is configured,
     /// or fall back to proof-based verification otherwise.
-    async fn deterministic_re_execution(
-        &self,
-        result: &WorkResult,
-    ) -> Result<ReExecutionResult> {
+    async fn deterministic_re_execution(&self, result: &WorkResult) -> Result<ReExecutionResult> {
         debug!(
             output_cid = %result.output_cid,
             "🔄 Performing deterministic re-execution"
@@ -683,19 +678,17 @@ impl ResultValidator {
 
         // Step 1: Fetch task from storage
         let task = match &self.task_store {
-            Some(store) => {
-                match store.get_task(&result.task_id).await? {
-                    Some(task) => task,
-                    None => {
-                        return Err(PoUWError::TaskNotFoundInStorage(
-                            hex::encode(&result.task_id)
-                        ));
-                    }
+            Some(store) => match store.get_task(&result.task_id).await? {
+                Some(task) => task,
+                None => {
+                    return Err(PoUWError::TaskNotFoundInStorage(hex::encode(
+                        &result.task_id,
+                    )));
                 }
-            }
+            },
             None => {
                 return Err(PoUWError::StorageNotConfigured(
-                    "TaskStore required for re-execution".into()
+                    "TaskStore required for re-execution".into(),
                 ));
             }
         };
@@ -718,17 +711,15 @@ impl ResultValidator {
 
         // Step 3: Fetch input data from storage
         let input_data = match &self.input_store {
-            Some(store) => {
-                match store.get_input(&input_hash).await? {
-                    Some(data) => data,
-                    None => {
-                        return Err(PoUWError::InputNotFound(hex::encode(&input_hash)));
-                    }
+            Some(store) => match store.get_input(&input_hash).await? {
+                Some(data) => data,
+                None => {
+                    return Err(PoUWError::InputNotFound(hex::encode(&input_hash)));
                 }
-            }
+            },
             None => {
                 return Err(PoUWError::StorageNotConfigured(
-                    "InputStore required for re-execution".into()
+                    "InputStore required for re-execution".into(),
                 ));
             }
         };
@@ -740,11 +731,12 @@ impl ResultValidator {
         );
 
         // Step 4: Deterministically re-execute the task
-        let re_exec_result = executor.execute_task(&task, &input_data).await.map_err(|e| {
-            PoUWError::ValidationFailed {
+        let re_exec_result = executor
+            .execute_task(&task, &input_data)
+            .await
+            .map_err(|e| PoUWError::ValidationFailed {
                 reason: format!("Re-execution failed: {}", e),
-            }
-        })?;
+            })?;
 
         debug!(
             re_exec_output_cid = %re_exec_result.output_cid,
@@ -813,7 +805,10 @@ impl ResultValidator {
         // Check memory usage is non-zero and reasonable
         if metrics.memory_used_mb == 0 || metrics.memory_used_mb > 1_000_000 {
             // Max 1TB
-            debug!(memory_mb = metrics.memory_used_mb, "❌ Invalid memory usage");
+            debug!(
+                memory_mb = metrics.memory_used_mb,
+                "❌ Invalid memory usage"
+            );
             return Ok(false);
         }
 
@@ -849,7 +844,9 @@ impl ResultValidator {
 
         let result = if acceptance_rate >= self.config.acceptance_threshold {
             ValidationResult::Accepted
-        } else if votes_against as f64 / total_validators as f64 > (1.0 - self.config.acceptance_threshold) {
+        } else if votes_against as f64 / total_validators as f64
+            > (1.0 - self.config.acceptance_threshold)
+        {
             ValidationResult::Rejected
         } else {
             ValidationResult::Inconclusive
@@ -873,7 +870,7 @@ impl ResultValidator {
             let request_id = SigningRequestId::new(
                 "validation",
                 0, // epoch would be tracked in real implementation
-                result_id
+                result_id,
             );
 
             // Prepare message to sign (result validation data)
@@ -882,17 +879,17 @@ impl ResultValidator {
             message.extend_from_slice(result_id);
 
             // Extract committee members from votes
-            let committee_members: Vec<_> = votes.iter()
-                .map(|v| v.validator.clone())
-                .collect();
+            let committee_members: Vec<_> = votes.iter().map(|v| v.validator.clone()).collect();
 
             // Initiate signing request
-            let _request = coordinator.initiate_signing(
-                request_id.clone(),
-                message,
-                DST_TASK_RECEIPT.to_vec(),
-                committee_members.clone(),
-            ).await?;
+            let _request = coordinator
+                .initiate_signing(
+                    request_id.clone(),
+                    message,
+                    DST_TASK_RECEIPT.to_vec(),
+                    committee_members.clone(),
+                )
+                .await?;
 
             // Check if signature already available (from completed async collection)
             if let Some(signature) = coordinator.get_aggregated_signature(&request_id).await? {
@@ -912,7 +909,8 @@ impl ResultValidator {
             let (pub_key_set, secret_shares) = adic_crypto::generate_threshold_keys(
                 committee_members.len(),
                 (committee_members.len() * 2 / 3) + 1, // 2/3 threshold
-            ).map_err(|e| PoUWError::BLSError(e))?;
+            )
+            .map_err(|e| PoUWError::BLSError(e))?;
 
             // Set public key set in coordinator if not already set
             if !coordinator.has_public_key_set().await {
@@ -923,7 +921,8 @@ impl ResultValidator {
             let threshold_config = adic_crypto::ThresholdConfig::new(
                 committee_members.len(),
                 (committee_members.len() * 2 / 3) + 1,
-            ).map_err(|e| PoUWError::BLSError(e))?;
+            )
+            .map_err(|e| PoUWError::BLSError(e))?;
 
             let signer = adic_crypto::BLSThresholdSigner::new(threshold_config);
 
@@ -937,19 +936,15 @@ impl ResultValidator {
 
             for (i, validator_pk) in committee_members.iter().enumerate().take(threshold) {
                 // Validator signs with their BLS secret share
-                let share = signer.sign_share(
-                    &secret_shares[i],
-                    i,
-                    &message_bytes,
-                    DST_TASK_RECEIPT,
-                ).map_err(|e| PoUWError::BLSError(e))?;
+                let share = signer
+                    .sign_share(&secret_shares[i], i, &message_bytes, DST_TASK_RECEIPT)
+                    .map_err(|e| PoUWError::BLSError(e))?;
 
                 // Submit share to coordinator (simulates network protocol delivery)
-                if let Some(final_sig) = coordinator.submit_share(
-                    &request_id,
-                    validator_pk.clone(),
-                    share,
-                ).await? {
+                if let Some(final_sig) = coordinator
+                    .submit_share(&request_id, validator_pk.clone(), share)
+                    .await?
+                {
                     // Threshold reached! Coordinator aggregated signature
                     info!(
                         request_id = %request_id.0,
@@ -1014,11 +1009,7 @@ impl ResultValidator {
     ///
     /// Per PoUW III §7.1: Operational signals MAY accept F1 only
     /// but remain subject to timelocks
-    pub async fn wait_for_finality(
-        &self,
-        result_id: &Hash,
-        timeout: Duration,
-    ) -> Result<Duration> {
+    pub async fn wait_for_finality(&self, result_id: &Hash, timeout: Duration) -> Result<Duration> {
         // Get finality adapter or skip if not configured (test mode)
         let adapter = match &self.finality_adapter {
             Some(adapter) => adapter,
@@ -1036,13 +1027,11 @@ impl ResultValidator {
         let message_ids = self.result_message_ids.read().await;
         let message_id = message_ids
             .get(result_id)
-            .ok_or_else(|| {
-                PoUWError::ValidationFailed {
-                    reason: format!(
-                        "Message ID not found for result {}",
-                        hex::encode(&result_id[..8])
-                    )
-                }
+            .ok_or_else(|| PoUWError::ValidationFailed {
+                reason: format!(
+                    "Message ID not found for result {}",
+                    hex::encode(&result_id[..8])
+                ),
             })?;
 
         info!(
@@ -1057,14 +1046,12 @@ impl ResultValidator {
         let status = adapter
             .wait_for_finality(message_id, FinalityPolicy::F1Only, timeout)
             .await
-            .map_err(|e| {
-                PoUWError::ValidationFailed {
-                    reason: format!(
-                        "Finality timeout for result {}: {}",
-                        hex::encode(&result_id[..8]),
-                        e
-                    )
-                }
+            .map_err(|e| PoUWError::ValidationFailed {
+                reason: format!(
+                    "Finality timeout for result {}: {}",
+                    hex::encode(&result_id[..8]),
+                    e
+                ),
             })?;
 
         // Extract finality time
@@ -1188,7 +1175,9 @@ mod tests {
     // Helper to set up VRF randomness for testing
     async fn setup_test_vrf_randomness(vrf_service: &Arc<VRFService>, epoch: u64) {
         // Use test helper to directly set finalized randomness
-        vrf_service.set_test_randomness(epoch, [epoch as u8; 32]).await;
+        vrf_service
+            .set_test_randomness(epoch, [epoch as u8; 32])
+            .await;
     }
 
     #[tokio::test]
@@ -1278,10 +1267,7 @@ mod tests {
         // Validate multiple results
         for i in 0..3 {
             let worker = PublicKey::from_bytes([i; 32]);
-            let result = create_test_work_result(
-                worker,
-                format!("QmOutput{}", i),
-            );
+            let result = create_test_work_result(worker, format!("QmOutput{}", i));
             let task_id = [i; 32];
 
             validator

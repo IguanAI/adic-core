@@ -581,7 +581,10 @@ mod tests {
             RetrievalStatus::Completed,
         );
 
-        manager.submit_response(response.clone(), 120).await.unwrap();
+        manager
+            .submit_response(response.clone(), 120)
+            .await
+            .unwrap();
 
         let session = manager.get_session(&request_id).await.unwrap();
         assert!(session.response.is_some());
@@ -635,10 +638,7 @@ mod tests {
 
         let session = manager.get_session(&request_id).await.unwrap();
         assert!(session.response.is_some());
-        assert_eq!(
-            session.response.unwrap().status,
-            RetrievalStatus::Timeout
-        );
+        assert_eq!(session.response.unwrap().status, RetrievalStatus::Timeout);
     }
 
     #[tokio::test]

@@ -99,7 +99,10 @@ impl SimulatedNode {
 
         for (from_peer, message) in messages {
             match message {
-                DKGMessage::Commitment { epoch_id, commitment } => {
+                DKGMessage::Commitment {
+                    epoch_id,
+                    commitment,
+                } => {
                     println!(
                         "  Node {} processing commitment from participant {}",
                         self.node_id, commitment.participant_id
@@ -200,11 +203,7 @@ impl SimulatedNetwork {
     /// Check if all nodes have completed DKG
     async fn all_complete(&self, epoch_id: u64) -> bool {
         for node in &self.nodes {
-            if !node
-                .dkg_orchestrator
-                .is_ceremony_complete(epoch_id)
-                .await
-            {
+            if !node.dkg_orchestrator.is_ceremony_complete(epoch_id).await {
                 return false;
             }
         }
@@ -222,7 +221,10 @@ async fn test_dkg_network_orchestration_5_nodes() {
     let epoch_id = 1;
 
     // Step 1: Create simulated network with 5 nodes
-    println!("\n📡 Setting up simulated network with {} nodes...", committee_size);
+    println!(
+        "\n📡 Setting up simulated network with {} nodes...",
+        committee_size
+    );
     let network = SimulatedNetwork::new(committee_size, threshold);
 
     // Register peer mappings
@@ -287,7 +289,8 @@ async fn test_dkg_network_orchestration_5_nodes() {
     println!("\n📝 Phase 4: Testing BLS threshold signatures...");
 
     let message = b"committee_cert_epoch_1_randomness_abc123";
-    let request_id = SigningRequestId::new("committee-cert", epoch_id, blake3::hash(message).as_bytes());
+    let request_id =
+        SigningRequestId::new("committee-cert", epoch_id, blake3::hash(message).as_bytes());
 
     // Node 0 initiates signing request
     let coordinator = &network.nodes[0].bls_coordinator;
@@ -347,7 +350,10 @@ async fn test_dkg_network_orchestration_5_nodes() {
     }
 
     // Verify signing status
-    let status = coordinator.get_status(&request_id).await.expect("Got status");
+    let status = coordinator
+        .get_status(&request_id)
+        .await
+        .expect("Got status");
     assert_eq!(status.shares_collected, threshold);
     assert!(status.completed);
 
@@ -454,7 +460,10 @@ async fn test_dkg_network_partial_threshold() {
     assert!(status.completed);
 
     println!("\n✨ Partial threshold signature successful!");
-    println!("  {}/{} signers (3 nodes did not participate)", threshold, committee_size);
+    println!(
+        "  {}/{} signers (3 nodes did not participate)",
+        threshold, committee_size
+    );
 
     println!("\n🎉 Partial Threshold Test PASSED!");
     println!("{}", "=".repeat(70));

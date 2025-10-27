@@ -66,14 +66,20 @@ async fn test_single_node_creation() {
     let network = NetworkEngine::new(config, keypair, storage, consensus, finality).await;
 
     // Assert engine constructed successfully
-    assert!(network.is_ok(), "NetworkEngine should be created successfully");
+    assert!(
+        network.is_ok(),
+        "NetworkEngine should be created successfully"
+    );
 
     if let Ok(net) = network {
         let net = Arc::new(net);
         info!("Starting network engine...");
         let start_result = net.start().await;
         info!("Start result: {:?}", start_result.is_ok());
-        assert!(start_result.is_ok(), "NetworkEngine should start successfully");
+        assert!(
+            start_result.is_ok(),
+            "NetworkEngine should start successfully"
+        );
 
         if start_result.is_ok() {
             info!("Network started successfully");

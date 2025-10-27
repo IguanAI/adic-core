@@ -109,7 +109,7 @@ pub fn compute_vrf_score(
 mod tests {
     use super::*;
     use crate::VRFOpen;
-    use adic_types::{AdicMessage, AdicFeatures, AdicMeta, PublicKey, MessageId};
+    use adic_types::{AdicFeatures, AdicMessage, AdicMeta, MessageId, PublicKey};
     use chrono::Utc;
 
     #[test]

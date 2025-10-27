@@ -31,9 +31,7 @@ pub use content::{
 
 // Re-export PoUW types when feature is enabled
 #[cfg(feature = "pouw")]
-pub use content::{
-    ExecutionMetrics, PoUWReceiptContent, PoUWResultContent, PoUWTaskContent,
-};
+pub use content::{ExecutionMetrics, PoUWReceiptContent, PoUWResultContent, PoUWTaskContent};
 
 /// Default precision for p-adic digit representations
 /// This determines how many p-adic digits are used to represent values
@@ -56,10 +54,10 @@ pub struct AdicParams {
     pub r_min: f64,
     pub r_sum_min: f64,
     pub lambda: f64,
-    pub alpha: f64,  // MRW reputation exponent (default 1.0 per PDF spec)
+    pub alpha: f64, // MRW reputation exponent (default 1.0 per PDF spec)
     pub beta: f64,
     pub mu: f64,
-    pub gamma: f64,  // Reputation update factor (0 < gamma < 1)
+    pub gamma: f64, // Reputation update factor (0 < gamma < 1)
 }
 
 impl Default for AdicParams {
@@ -76,10 +74,10 @@ impl Default for AdicParams {
             r_min: 1.0,
             r_sum_min: 4.0,
             lambda: 1.0,
-            alpha: 1.0,     // MRW reputation exponent (α), default per ADIC-DAG paper Section 1.2
-            beta: 1.0,      // MRW age decay exponent (β), default per ADIC-DAG paper Section 1.2
+            alpha: 1.0, // MRW reputation exponent (α), default per ADIC-DAG paper Section 1.2
+            beta: 1.0,  // MRW age decay exponent (β), default per ADIC-DAG paper Section 1.2
             mu: 1.0,
-            gamma: 0.9,     // Default reputation update factor
+            gamma: 0.9, // Default reputation update factor
         }
     }
 }
@@ -99,8 +97,8 @@ impl AdicParams {
             r_min: 1.0,
             r_sum_min: 4.0,
             lambda: 1.0,
-            alpha: 1.0,    // MRW reputation exponent (α)
-            beta: 1.0,     // MRW age decay exponent (β)
+            alpha: 1.0, // MRW reputation exponent (α)
+            beta: 1.0,  // MRW age decay exponent (β)
             mu: 1.0,
             gamma: 0.9,
         }

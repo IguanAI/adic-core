@@ -334,6 +334,10 @@ archives/
 *.old
 *.save
 
+# Internal planning and operations
+PLAN/
+docs/operations/
+
 # Monitoring and observability
 grafana-storage/
 prometheus-data/

@@ -270,9 +270,7 @@ pub enum GrantSchedule {
         duration_epochs: u64,
     },
     /// Milestone-gated payments
-    Milestone {
-        milestones: Vec<Milestone>,
-    },
+    Milestone { milestones: Vec<Milestone> },
 }
 
 /// Milestone requirement for grant tranches
@@ -448,12 +446,7 @@ impl GovernanceProposal {
 
 impl GovernanceVote {
     /// Create new vote
-    pub fn new(
-        proposal_id: Hash,
-        voter_pk: PublicKey,
-        credits: f64,
-        ballot: Ballot,
-    ) -> Self {
+    pub fn new(proposal_id: Hash, voter_pk: PublicKey, credits: f64, ballot: Ballot) -> Self {
         Self {
             proposal_id,
             voter_pk,

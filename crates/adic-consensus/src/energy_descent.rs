@@ -829,7 +829,7 @@ mod tests {
 
         // Conflict should either be resolved or not, depending on energy
         // The main thing is that the method works without panicking
-        assert!(is_resolved || !is_resolved);
+        // (No assertion needed - is_resolved can be either true or false)
 
         // Verify winner exists when resolved
         if is_resolved {

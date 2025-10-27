@@ -1,7 +1,7 @@
 use crate::error::{PoUWError, Result};
 use crate::types::{
-    ComputationType, ExecutionMetrics, ExecutionProof, Hash, ProofType, ResourceRequirements,
-    Task, TaskType, WorkResult,
+    ComputationType, ExecutionMetrics, ExecutionProof, Hash, ProofType, ResourceRequirements, Task,
+    TaskType, WorkResult,
 };
 use adic_crypto::Keypair;
 use adic_types::PublicKey;
@@ -65,11 +65,7 @@ impl TaskExecutor {
     }
 
     /// Execute a task and generate work result with proof
-    pub async fn execute_task(
-        &self,
-        task: &Task,
-        input_data: &[u8],
-    ) -> Result<WorkResult> {
+    pub async fn execute_task(&self, task: &Task, input_data: &[u8]) -> Result<WorkResult> {
         // Check concurrent task limit
         {
             let mut concurrent = self.concurrent_tasks.write().await;
@@ -106,25 +102,15 @@ impl TaskExecutor {
                 computation_type,
                 resource_requirements,
             } => {
-                self.execute_compute_task(
-                    task,
-                    input_data,
-                    computation_type,
-                    resource_requirements,
-                )
-                .await
+                self.execute_compute_task(task, input_data, computation_type, resource_requirements)
+                    .await
             }
             TaskType::Validation {
                 target_task_id,
                 validation_criteria,
             } => {
-                self.execute_validation_task(
-                    task,
-                    input_data,
-                    target_task_id,
-                    validation_criteria,
-                )
-                .await
+                self.execute_validation_task(task, input_data, target_task_id, validation_criteria)
+                    .await
             }
             TaskType::Storage {
                 data_cid,
@@ -184,7 +170,10 @@ impl TaskExecutor {
         drop(stats);
 
         // Generate output CID
-        let output_cid = format!("Qm{}", hex::encode(&blake3::hash(&output_data).as_bytes()[..20]));
+        let output_cid = format!(
+            "Qm{}",
+            hex::encode(&blake3::hash(&output_data).as_bytes()[..20])
+        );
 
         info!(
             task_id = hex::encode(&task.task_id[..8]),
@@ -281,7 +270,8 @@ impl TaskExecutor {
                     .map(|b| b.wrapping_add(1))
                     .collect::<Vec<u8>>();
 
-                intermediate_states.push(blake3::hash(&transformed[..transformed.len() / 2]).into());
+                intermediate_states
+                    .push(blake3::hash(&transformed[..transformed.len() / 2]).into());
                 intermediate_states.push(blake3::hash(&transformed).into());
 
                 transformed
@@ -310,7 +300,8 @@ impl TaskExecutor {
                         "ML inference requires 'ml-inference' feature flag. \
                          This feature is experimental and requires integration with \
                          a real ML runtime (ONNX, TensorFlow Lite, or Candle) before \
-                         production use.".to_string()
+                         production use."
+                            .to_string(),
                     ));
                 }
             }
@@ -377,7 +368,12 @@ impl TaskExecutor {
     ) -> Result<(Vec<u8>, ExecutionProof)> {
         // Verify data integrity via CID
         let computed_hash = blake3::hash(input_data);
-        let storage_receipt = format!("stored_{}_{}_{}", data_cid, hex::encode(&task.task_id[..8]), computed_hash);
+        let storage_receipt = format!(
+            "stored_{}_{}_{}",
+            data_cid,
+            hex::encode(&task.task_id[..8]),
+            computed_hash
+        );
 
         let intermediate_states = vec![computed_hash.into()];
         let merkle_root = self.compute_merkle_root(&intermediate_states);
@@ -555,10 +551,7 @@ mod tests {
     #[tokio::test]
     async fn test_hash_verification_execution() {
         use adic_crypto::Keypair;
-        let executor = TaskExecutor::new(
-            Keypair::generate(),
-            ExecutorConfig::default(),
-        );
+        let executor = TaskExecutor::new(Keypair::generate(), ExecutorConfig::default());
 
         let task = create_test_task(ComputationType::HashVerification);
         let input_data = b"test input data";
@@ -579,10 +572,7 @@ mod tests {
     #[tokio::test]
     async fn test_data_processing_execution() {
         use adic_crypto::Keypair;
-        let executor = TaskExecutor::new(
-            Keypair::generate(),
-            ExecutorConfig::default(),
-        );
+        let executor = TaskExecutor::new(Keypair::generate(), ExecutorConfig::default());
 
         let task = create_test_task(ComputationType::DataProcessing);
         let input_data = b"process this data";
@@ -630,10 +620,7 @@ mod tests {
     #[tokio::test]
     async fn test_execution_proof_generation() {
         use adic_crypto::Keypair;
-        let executor = TaskExecutor::new(
-            Keypair::generate(),
-            ExecutorConfig::default(),
-        );
+        let executor = TaskExecutor::new(Keypair::generate(), ExecutorConfig::default());
 
         let task = create_test_task(ComputationType::HashVerification);
         let input_data = b"proof test";

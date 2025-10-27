@@ -118,11 +118,7 @@ impl VotingEngine {
     }
 
     /// Check if quorum is met
-    pub fn check_quorum(
-        &self,
-        stats: &QuorumStats,
-        total_eligible_credits: f64,
-    ) -> Result<()> {
+    pub fn check_quorum(&self, stats: &QuorumStats, total_eligible_credits: f64) -> Result<()> {
         let participation_rate = stats.total_participation / total_eligible_credits;
 
         if participation_rate < self.min_quorum {
@@ -139,11 +135,7 @@ impl VotingEngine {
     ///
     /// - Constitutional: requires ≥66.7% yes / (yes + no)
     /// - Operational: requires >50% yes / (yes + no)
-    pub fn determine_result(
-        &self,
-        stats: &QuorumStats,
-        threshold: f64,
-    ) -> Result<VoteResult> {
+    pub fn determine_result(&self, stats: &QuorumStats, threshold: f64) -> Result<VoteResult> {
         let total_directional = stats.yes + stats.no;
 
         if total_directional == 0.0 {
@@ -290,8 +282,7 @@ mod tests {
         use crate::OverlapPenaltyTracker;
 
         let tracker = Arc::new(OverlapPenaltyTracker::new(2.0, 0.9, 20));
-        let engine = VotingEngine::new(100_000.0, 0.1)
-            .with_overlap_tracker(tracker.clone());
+        let engine = VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(tracker.clone());
 
         let proposal_id = [1u8; 32];
         let voters = vec![

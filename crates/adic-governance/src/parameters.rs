@@ -95,10 +95,7 @@ impl ParameterRegistry {
             param_type: ParameterType::U8,
             governance_class: GovernanceClass::Constitutional,
             default_value: serde_json::json!(3),
-            validation: ValidationRule::InSet(vec![
-                serde_json::json!(3),
-                serde_json::json!(4),
-            ]),
+            validation: ValidationRule::InSet(vec![serde_json::json!(3), serde_json::json!(4)]),
             description: "Dimension of p-adic feature space".to_string(),
         });
 
@@ -401,9 +398,7 @@ impl ParameterRegistry {
         min: &serde_json::Value,
         max: &serde_json::Value,
     ) -> bool {
-        if let (Some(v), Some(min_v), Some(max_v)) =
-            (value.as_f64(), min.as_f64(), max.as_f64())
-        {
+        if let (Some(v), Some(min_v), Some(max_v)) = (value.as_f64(), min.as_f64(), max.as_f64()) {
             v >= min_v && v <= max_v
         } else if let (Some(v), Some(min_v), Some(max_v)) =
             (value.as_u64(), min.as_u64(), max.as_u64())
@@ -429,12 +424,13 @@ impl ParameterRegistry {
     fn validate_custom(&self, key: &str, value: &serde_json::Value, func: &str) -> Result<()> {
         match func {
             "validate_rho" => {
-                let arr = value.as_array().ok_or_else(|| {
-                    GovernanceError::ParameterValidationFailed {
-                        param: key.to_string(),
-                        reason: "rho must be an array".to_string(),
-                    }
-                })?;
+                let arr =
+                    value
+                        .as_array()
+                        .ok_or_else(|| GovernanceError::ParameterValidationFailed {
+                            param: key.to_string(),
+                            reason: "rho must be an array".to_string(),
+                        })?;
 
                 let d = self.get("d").and_then(|v| v.as_u64()).unwrap_or(3);
 
@@ -455,12 +451,13 @@ impl ParameterRegistry {
                 }
             }
             "validate_t_bls" => {
-                let t = value.as_u64().ok_or_else(|| {
-                    GovernanceError::ParameterValidationFailed {
-                        param: key.to_string(),
-                        reason: "t_bls must be a number".to_string(),
-                    }
-                })?;
+                let t =
+                    value
+                        .as_u64()
+                        .ok_or_else(|| GovernanceError::ParameterValidationFailed {
+                            param: key.to_string(),
+                            reason: "t_bls must be a number".to_string(),
+                        })?;
 
                 let m = self.get("m").and_then(|v| v.as_u64()).unwrap_or(64);
 
@@ -473,12 +470,13 @@ impl ParameterRegistry {
                 }
             }
             "validate_replication_t" => {
-                let t = value.as_u64().ok_or_else(|| {
-                    GovernanceError::ParameterValidationFailed {
-                        param: key.to_string(),
-                        reason: "replication_t must be a number".to_string(),
-                    }
-                })?;
+                let t =
+                    value
+                        .as_u64()
+                        .ok_or_else(|| GovernanceError::ParameterValidationFailed {
+                            param: key.to_string(),
+                            reason: "replication_t must be a number".to_string(),
+                        })?;
 
                 let r = self
                     .get("replication_r")
@@ -505,18 +503,18 @@ impl ParameterRegistry {
         use std::fs::File;
         use std::io::Write;
 
-        let json = serde_json::to_string_pretty(&self.current_values)
-            .map_err(|e| GovernanceError::ParameterValidationFailed {
-                param: "all".to_string(),
-                reason: format!("Failed to serialize parameters: {}", e),
-            })?;
-
-        let mut file = File::create(path).map_err(|e| {
+        let json = serde_json::to_string_pretty(&self.current_values).map_err(|e| {
             GovernanceError::ParameterValidationFailed {
                 param: "all".to_string(),
-                reason: format!("Failed to create parameter file: {}", e),
+                reason: format!("Failed to serialize parameters: {}", e),
             }
         })?;
+
+        let mut file =
+            File::create(path).map_err(|e| GovernanceError::ParameterValidationFailed {
+                param: "all".to_string(),
+                reason: format!("Failed to create parameter file: {}", e),
+            })?;
 
         file.write_all(json.as_bytes()).map_err(|e| {
             GovernanceError::ParameterValidationFailed {
@@ -534,12 +532,11 @@ impl ParameterRegistry {
         use std::fs::File;
         use std::io::Read;
 
-        let mut file = File::open(path).map_err(|e| {
-            GovernanceError::ParameterValidationFailed {
+        let mut file =
+            File::open(path).map_err(|e| GovernanceError::ParameterValidationFailed {
                 param: "all".to_string(),
                 reason: format!("Failed to open parameter file: {}", e),
-            }
-        })?;
+            })?;
 
         let mut contents = String::new();
         file.read_to_string(&mut contents).map_err(|e| {
@@ -625,12 +622,8 @@ mod tests {
         let registry = ParameterRegistry::new();
 
         // Valid value
-        assert!(registry
-            .validate_change("p", &serde_json::json!(3))
-            .is_ok());
-        assert!(registry
-            .validate_change("p", &serde_json::json!(5))
-            .is_ok());
+        assert!(registry.validate_change("p", &serde_json::json!(3)).is_ok());
+        assert!(registry.validate_change("p", &serde_json::json!(5)).is_ok());
 
         // Invalid value
         assert!(registry
@@ -643,12 +636,8 @@ mod tests {
         let registry = ParameterRegistry::new();
 
         // Valid range
-        assert!(registry
-            .validate_change("q", &serde_json::json!(2))
-            .is_ok());
-        assert!(registry
-            .validate_change("q", &serde_json::json!(4))
-            .is_ok());
+        assert!(registry.validate_change("q", &serde_json::json!(2)).is_ok());
+        assert!(registry.validate_change("q", &serde_json::json!(4)).is_ok());
 
         // Out of range
         assert!(registry
@@ -665,9 +654,7 @@ mod tests {
 
         assert_eq!(registry.get("k").unwrap(), &serde_json::json!(20));
 
-        registry
-            .apply_change("k", serde_json::json!(30))
-            .unwrap();
+        registry.apply_change("k", serde_json::json!(30)).unwrap();
 
         assert_eq!(registry.get("k").unwrap(), &serde_json::json!(30));
     }

@@ -39,9 +39,9 @@ use crate::metrics::NetworkMetrics;
 use crate::peer::PeerManager;
 use crate::pipeline::{MessagePipeline, PipelineConfig};
 use crate::protocol::{
-    ConsensusProtocol, DKGConfig, DKGProtocol, DiscoveryConfig, DiscoveryProtocol,
-    GovernanceConfig, GovernanceProtocol, GossipProtocol, StreamProtocol, SyncProtocol,
-    UpdateProtocol, UpdateProtocolConfig,
+    ConsensusProtocol, DKGConfig, DKGProtocol, DiscoveryConfig, DiscoveryProtocol, GossipProtocol,
+    GovernanceConfig, GovernanceProtocol, StreamProtocol, SyncProtocol, UpdateProtocol,
+    UpdateProtocolConfig,
 };
 use crate::resilience::NetworkResilience;
 use crate::routing::HypertangleRouter;
@@ -269,6 +269,30 @@ impl NetworkEngine {
         // Start update protocol background tasks
         info!("Starting update protocol background tasks");
         self.update_protocol.clone().start_background_tasks();
+
+        // Start version query broadcaster
+        let network_clone = self.clone();
+        tokio::spawn(async move {
+            // Wait for initial connections to be established
+            tokio::time::sleep(Duration::from_secs(5)).await;
+
+            let mut interval = tokio::time::interval(Duration::from_secs(30));
+            loop {
+                interval.tick().await;
+
+                // Broadcast version query to all connected peers
+                let transport = network_clone.transport.read().await;
+                if let Err(e) = transport
+                    .broadcast_update_message(crate::protocol::update::UpdateMessage::VersionQuery)
+                    .await
+                {
+                    debug!(error = %e, "Failed to broadcast version query");
+                } else {
+                    debug!("📡 Broadcasted version query to all peers");
+                }
+            }
+        });
+
         info!(transport = "hybrid", "✅ Accept loop started");
 
         // Start listening on configured addresses
@@ -726,9 +750,24 @@ impl NetworkEngine {
                             );
                         }
                     }
-                    PeerId::from_bytes(&peer_id).map_err(|e| {
+
+                    // Parse remote peer ID
+                    let remote_peer_id = PeerId::from_bytes(&peer_id).map_err(|e| {
                         AdicError::Network(format!("Invalid peer ID in handshake: {}", e))
-                    })
+                    })?;
+
+                    // Check for self-connection
+                    if remote_peer_id == self.peer_id {
+                        warn!(
+                            remote_peer_id = %remote_peer_id,
+                            local_peer_id = %self.peer_id,
+                            "🔄 Detected self-connection during outgoing handshake, closing"
+                        );
+                        connection.close(0u32.into(), b"self_connection");
+                        return Err(AdicError::Network("Self-connection detected".into()));
+                    }
+
+                    Ok(remote_peer_id)
                 }
                 _ => Err(AdicError::Network(
                     "Invalid handshake response message type".into(),
@@ -808,9 +847,24 @@ impl NetworkEngine {
                             );
                         }
                     }
-                    PeerId::from_bytes(&peer_id).map_err(|e| {
+
+                    // Parse remote peer ID
+                    let remote_peer_id = PeerId::from_bytes(&peer_id).map_err(|e| {
                         AdicError::Network(format!("Invalid peer ID in handshake: {}", e))
-                    })
+                    })?;
+
+                    // Check for self-connection
+                    if remote_peer_id == self.peer_id {
+                        warn!(
+                            remote_peer_id = %remote_peer_id,
+                            local_peer_id = %self.peer_id,
+                            "🔄 Detected self-connection during incoming handshake, closing"
+                        );
+                        connection.close(0u32.into(), b"self_connection");
+                        return Err(AdicError::Network("Self-connection detected".into()));
+                    }
+
+                    Ok(remote_peer_id)
                 }
                 _ => Err(AdicError::Network(
                     "Invalid handshake request message type".into(),
@@ -864,7 +918,9 @@ impl NetworkEngine {
                                 // Read priority byte
                                 let priority = buffer[0];
                                 // Read length (4 bytes, big-endian)
-                                let length = u32::from_be_bytes([buffer[1], buffer[2], buffer[3], buffer[4]]) as usize;
+                                let length = u32::from_be_bytes([
+                                    buffer[1], buffer[2], buffer[3], buffer[4],
+                                ]) as usize;
 
                                 // Validate length matches
                                 if 5 + length == buffer.len() {
@@ -2156,9 +2212,7 @@ impl NetworkEngine {
                     e
                 )));
             }
-            info!(
-                "🔍 [HANDLER_DEBUG] ✅ Successfully stored artifact in persistent storage"
-            );
+            info!("🔍 [HANDLER_DEBUG] ✅ Successfully stored artifact in persistent storage");
         } else {
             warn!(
                 "🔍 [HANDLER_DEBUG] ❌ Failed to SERIALIZE finality artifact for message {}",
@@ -2170,13 +2224,9 @@ impl NetworkEngine {
         }
 
         // Store artifact in finality engine's in-memory cache
-        info!(
-            "🔍 [HANDLER_DEBUG] 💾 Storing artifact in finality engine's in-memory cache"
-        );
+        info!("🔍 [HANDLER_DEBUG] 💾 Storing artifact in finality engine's in-memory cache");
         self.finality.store_artifact(artifact.clone()).await;
-        info!(
-            "🔍 [HANDLER_DEBUG] ✅ Successfully stored artifact in finality engine cache"
-        );
+        info!("🔍 [HANDLER_DEBUG] ✅ Successfully stored artifact in finality engine cache");
 
         // Relay to other peers (gossip propagation, avoid sending back to sender)
         let transport = self.transport.read().await;
@@ -2194,10 +2244,7 @@ impl NetworkEngine {
         for (peer_id, _) in connections {
             if peer_id != from_peer {
                 // Don't send back to sender
-                info!(
-                    "🔍 [HANDLER_DEBUG] Relaying artifact to peer {}",
-                    peer_id
-                );
+                info!("🔍 [HANDLER_DEBUG] Relaying artifact to peer {}", peer_id);
                 let transport = self.transport.read().await;
                 if let Err(e) = transport
                     .send_finality_artifact(&peer_id, artifact.clone())
@@ -2290,10 +2337,7 @@ impl NetworkEngine {
                     }
                 }
 
-                debug!(
-                    "Updated reputation state from peer {} snapshot",
-                    from_peer
-                );
+                debug!("Updated reputation state from peer {} snapshot", from_peer);
             }
             ReputationSyncMessage::IncrementalUpdate {
                 validator,
@@ -2377,18 +2421,14 @@ impl NetworkEngine {
                 let scores_len = scores.len();
 
                 // Send response
-                let response = ReputationSyncMessage::ValidatorsResponse {
-                    request_id,
-                    scores,
-                };
+                let response = ReputationSyncMessage::ValidatorsResponse { request_id, scores };
 
                 let transport = self.transport.read().await;
                 transport.send_reputation_sync(&from_peer, response).await?;
 
                 debug!(
                     "Sent reputation data for {} validators to peer {}",
-                    scores_len,
-                    from_peer
+                    scores_len, from_peer
                 );
             }
             ReputationSyncMessage::ValidatorsResponse {
@@ -2416,15 +2456,13 @@ impl NetworkEngine {
 
     /// Get version information for all known peers
     pub async fn get_peer_versions(&self) -> HashMap<String, String> {
-        // Get all peer versions from the update protocol
-        let all_versions = self.update_protocol.get_all_peer_versions().await;
+        // Get current running version for each peer from the update protocol
+        let peer_versions = self.update_protocol.get_peer_current_versions().await;
 
         // Convert PeerId to String for the result
         let mut result = HashMap::new();
-        for (version, peer_ids) in all_versions {
-            for peer_id in peer_ids {
-                result.insert(peer_id.to_string(), version.clone());
-            }
+        for (peer_id, version) in peer_versions {
+            result.insert(peer_id.to_string(), version);
         }
 
         result

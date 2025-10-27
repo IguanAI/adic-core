@@ -23,6 +23,17 @@ pub struct FinalityTimingStats {
     pub f2_sample_size: usize,
 }
 
+/// Prometheus metrics for finality tracking
+pub struct FinalityMetrics {
+    pub finalizations_total: Arc<prometheus::IntCounter>,
+    pub kcore_size: Arc<prometheus::IntGauge>,
+    pub finality_depth: Arc<prometheus::Histogram>,
+    pub f2_computation_time: Arc<prometheus::Histogram>,
+    pub f2_timeout_count: Arc<prometheus::IntCounter>,
+    pub f1_fallback_count: Arc<prometheus::IntCounter>,
+    pub finality_method_used: Arc<prometheus::IntGauge>,
+}
+
 /// Configuration for finality engine
 #[derive(Debug, Clone)]
 pub struct FinalityConfig {
@@ -185,28 +196,24 @@ impl FinalityEngine {
     }
 
     /// Set metrics for finality tracking
-    pub fn set_metrics(
-        &mut self,
-        finalizations_total: Arc<prometheus::IntCounter>,
-        kcore_size: Arc<prometheus::IntGauge>,
-        finality_depth: Arc<prometheus::Histogram>,
-        f2_computation_time: Arc<prometheus::Histogram>,
-        f2_timeout_count: Arc<prometheus::IntCounter>,
-        f1_fallback_count: Arc<prometheus::IntCounter>,
-        finality_method_used: Arc<prometheus::IntGauge>,
-    ) {
-        self.finalizations_total = Some(finalizations_total);
-        self.kcore_size = Some(kcore_size);
-        self.finality_depth = Some(finality_depth);
-        self.f2_computation_time = Some(f2_computation_time);
-        self.f2_timeout_count = Some(f2_timeout_count);
-        self.f1_fallback_count = Some(f1_fallback_count);
-        self.finality_method_used = Some(finality_method_used);
+    pub fn set_metrics(&mut self, metrics: FinalityMetrics) {
+        self.finalizations_total = Some(metrics.finalizations_total);
+        self.kcore_size = Some(metrics.kcore_size);
+        self.finality_depth = Some(metrics.finality_depth);
+        self.f2_computation_time = Some(metrics.f2_computation_time);
+        self.f2_timeout_count = Some(metrics.f2_timeout_count);
+        self.f1_fallback_count = Some(metrics.f1_fallback_count);
+        self.finality_method_used = Some(metrics.finality_method_used);
     }
 
     /// Update finality parameters for hot-reload support
     /// Note: Only operational params (k, depth, epsilon) are hot-reloadable
-    pub async fn update_params(&self, new_params: &adic_types::AdicParams, f2_max_betti: usize, f2_min_persistence: f64) {
+    pub async fn update_params(
+        &self,
+        new_params: &adic_types::AdicParams,
+        f2_max_betti: usize,
+        f2_min_persistence: f64,
+    ) {
         // Update config
         {
             let mut config = self.config.write().await;
@@ -1737,11 +1744,8 @@ mod tests {
         finality_cfg.f2_enabled = true;
         finality_cfg.f2_timeout_ms = 2000;
 
-        let engine = Arc::new(FinalityEngine::new(
-            finality_cfg,
-            consensus.clone(),
-            storage.clone(),
-        ).await);
+        let engine =
+            Arc::new(FinalityEngine::new(finality_cfg, consensus.clone(), storage.clone()).await);
 
         // Create messages
         for i in 0..5 {

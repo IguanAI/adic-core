@@ -7,12 +7,13 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 mod api;
 mod api_governance;
-mod api_storage_market;
 mod api_sse;
+mod api_storage_market;
 mod api_wallet;
 mod api_wallet_tx;
 mod api_ws;
 mod auth;
+mod cert_authority;
 mod cli;
 mod config;
 mod config_loader;
@@ -619,8 +620,10 @@ async fn main() -> Result<()> {
 
                     // Configure governance if enabled
                     if let Some(ref gov_config) = config.applications.governance {
-                        let lifecycle_config = gov_config.to_lifecycle_config(config.consensus.epoch_duration_secs);
-                        let protocol_config = gov_config.to_protocol_config(config.consensus.epoch_duration_secs);
+                        let lifecycle_config =
+                            gov_config.to_lifecycle_config(config.consensus.epoch_duration_secs);
+                        let protocol_config =
+                            gov_config.to_protocol_config(config.consensus.epoch_duration_secs);
                         node = node.with_governance_manager(lifecycle_config, protocol_config)?;
                         info!(
                             epoch_duration_secs = config.consensus.epoch_duration_secs,
@@ -712,8 +715,10 @@ async fn main() -> Result<()> {
 
             // Configure governance if enabled
             if let Some(ref gov_config) = config.applications.governance {
-                let lifecycle_config = gov_config.to_lifecycle_config(config.consensus.epoch_duration_secs);
-                let protocol_config = gov_config.to_protocol_config(config.consensus.epoch_duration_secs);
+                let lifecycle_config =
+                    gov_config.to_lifecycle_config(config.consensus.epoch_duration_secs);
+                let protocol_config =
+                    gov_config.to_protocol_config(config.consensus.epoch_duration_secs);
 
                 node = node.with_governance_manager(lifecycle_config, protocol_config)?;
                 info!(
@@ -1057,39 +1062,18 @@ async fn main() -> Result<()> {
                     ballot,
                     network,
                 } => {
-                    adic_node::cli_governance::handle_vote(
-                        proposal_id,
-                        ballot,
-                        network,
-                        cli.config,
-                    )
-                    .await
+                    adic_node::cli_governance::handle_vote(proposal_id, ballot, network, cli.config)
+                        .await
                 }
                 GovernanceCommands::List { status, network } => {
-                    adic_node::cli_governance::handle_list(
-                        status,
-                        network,
-                        cli.config,
-                    )
-                    .await
+                    adic_node::cli_governance::handle_list(status, network, cli.config).await
                 }
                 GovernanceCommands::Show {
                     proposal_id,
                     network,
-                } => {
-                    adic_node::cli_governance::handle_show(
-                        proposal_id,
-                        network,
-                        cli.config,
-                    )
-                    .await
-                }
+                } => adic_node::cli_governance::handle_show(proposal_id, network, cli.config).await,
                 GovernanceCommands::Parameters { network } => {
-                    adic_node::cli_governance::handle_parameters(
-                        network,
-                        cli.config,
-                    )
-                    .await
+                    adic_node::cli_governance::handle_parameters(network, cli.config).await
                 }
             }
         }
@@ -1290,36 +1274,106 @@ async fn handle_storage_market_cli(cmd: StorageMarketCommands) -> Result<()> {
 
     // Convert to CLI module's enum variant
     let cli_cmd = match cmd {
-        StorageMarketCommands::PublishIntent { data_cid, size, duration, max_price, redundancy, rail, api_url } => {
-            cli_storage_market::StorageMarketCommands::PublishIntent { data_cid, size, duration, max_price, redundancy, rail, api_url }
-        }
-        StorageMarketCommands::ListIntents { client, status, limit, offset, api_url } => {
-            cli_storage_market::StorageMarketCommands::ListIntents { client, status, limit, offset, api_url }
-        }
+        StorageMarketCommands::PublishIntent {
+            data_cid,
+            size,
+            duration,
+            max_price,
+            redundancy,
+            rail,
+            api_url,
+        } => cli_storage_market::StorageMarketCommands::PublishIntent {
+            data_cid,
+            size,
+            duration,
+            max_price,
+            redundancy,
+            rail,
+            api_url,
+        },
+        StorageMarketCommands::ListIntents {
+            client,
+            status,
+            limit,
+            offset,
+            api_url,
+        } => cli_storage_market::StorageMarketCommands::ListIntents {
+            client,
+            status,
+            limit,
+            offset,
+            api_url,
+        },
         StorageMarketCommands::GetIntent { id, api_url } => {
             cli_storage_market::StorageMarketCommands::GetIntent { id, api_url }
         }
-        StorageMarketCommands::AcceptIntent { intent_id, price, collateral, api_url } => {
-            cli_storage_market::StorageMarketCommands::AcceptIntent { intent_id, price, collateral, api_url }
-        }
-        StorageMarketCommands::ListAcceptances { provider, intent_id, limit, api_url } => {
-            cli_storage_market::StorageMarketCommands::ListAcceptances { provider, intent_id, limit, api_url }
-        }
-        StorageMarketCommands::CompileDeal { intent_id, acceptance_id, api_url } => {
-            cli_storage_market::StorageMarketCommands::CompileDeal { intent_id, acceptance_id, api_url }
-        }
-        StorageMarketCommands::ActivateDeal { deal_id, merkle_root, chunks, api_url } => {
-            cli_storage_market::StorageMarketCommands::ActivateDeal { deal_id, merkle_root, chunks, api_url }
-        }
-        StorageMarketCommands::ListDeals { client, provider, status, limit, api_url } => {
-            cli_storage_market::StorageMarketCommands::ListDeals { client, provider, status, limit, api_url }
-        }
+        StorageMarketCommands::AcceptIntent {
+            intent_id,
+            price,
+            collateral,
+            api_url,
+        } => cli_storage_market::StorageMarketCommands::AcceptIntent {
+            intent_id,
+            price,
+            collateral,
+            api_url,
+        },
+        StorageMarketCommands::ListAcceptances {
+            provider,
+            intent_id,
+            limit,
+            api_url,
+        } => cli_storage_market::StorageMarketCommands::ListAcceptances {
+            provider,
+            intent_id,
+            limit,
+            api_url,
+        },
+        StorageMarketCommands::CompileDeal {
+            intent_id,
+            acceptance_id,
+            api_url,
+        } => cli_storage_market::StorageMarketCommands::CompileDeal {
+            intent_id,
+            acceptance_id,
+            api_url,
+        },
+        StorageMarketCommands::ActivateDeal {
+            deal_id,
+            merkle_root,
+            chunks,
+            api_url,
+        } => cli_storage_market::StorageMarketCommands::ActivateDeal {
+            deal_id,
+            merkle_root,
+            chunks,
+            api_url,
+        },
+        StorageMarketCommands::ListDeals {
+            client,
+            provider,
+            status,
+            limit,
+            api_url,
+        } => cli_storage_market::StorageMarketCommands::ListDeals {
+            client,
+            provider,
+            status,
+            limit,
+            api_url,
+        },
         StorageMarketCommands::GetDeal { id, api_url } => {
             cli_storage_market::StorageMarketCommands::GetDeal { id, api_url }
         }
-        StorageMarketCommands::GetChallenges { deal_id, epoch, api_url } => {
-            cli_storage_market::StorageMarketCommands::GetChallenges { deal_id, epoch, api_url }
-        }
+        StorageMarketCommands::GetChallenges {
+            deal_id,
+            epoch,
+            api_url,
+        } => cli_storage_market::StorageMarketCommands::GetChallenges {
+            deal_id,
+            epoch,
+            api_url,
+        },
         StorageMarketCommands::Stats { api_url } => {
             cli_storage_market::StorageMarketCommands::Stats { api_url }
         }

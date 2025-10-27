@@ -261,9 +261,10 @@ impl StorageBackend for RocksBackend {
         let mut message_ids = Vec::new();
 
         // First get all messages with binary prefix
-        let msg_iter = self
-            .db
-            .iterator(IteratorMode::From(&*PREFIX_MSG, rocksdb::Direction::Forward));
+        let msg_iter = self.db.iterator(IteratorMode::From(
+            &*PREFIX_MSG,
+            rocksdb::Direction::Forward,
+        ));
 
         for item in msg_iter {
             let (key, _) =
@@ -335,7 +336,8 @@ impl StorageBackend for RocksBackend {
             // Extract child ID from binary key (skip prefix + parent_id)
             let child_offset = PREFIX_LEN + 32;
             if key.len() >= child_offset + 32 {
-                let child_bytes: [u8; 32] = key[child_offset..child_offset + 32].try_into().unwrap();
+                let child_bytes: [u8; 32] =
+                    key[child_offset..child_offset + 32].try_into().unwrap();
                 let child = MessageId::from_bytes(child_bytes);
                 children.push(child);
             }
@@ -366,7 +368,8 @@ impl StorageBackend for RocksBackend {
             // Extract parent ID from binary key (skip prefix + child_id)
             let parent_offset = PREFIX_LEN + 32;
             if key.len() >= parent_offset + 32 {
-                let parent_bytes: [u8; 32] = key[parent_offset..parent_offset + 32].try_into().unwrap();
+                let parent_bytes: [u8; 32] =
+                    key[parent_offset..parent_offset + 32].try_into().unwrap();
                 let parent = MessageId::from_bytes(parent_bytes);
                 parents.push(parent);
             }
@@ -390,9 +393,10 @@ impl StorageBackend for RocksBackend {
     }
 
     async fn get_tips(&self) -> Result<Vec<MessageId>> {
-        let iter = self
-            .db
-            .iterator(IteratorMode::From(&*PREFIX_TIP, rocksdb::Direction::Forward));
+        let iter = self.db.iterator(IteratorMode::From(
+            &*PREFIX_TIP,
+            rocksdb::Direction::Forward,
+        ));
         let mut tips = Vec::new();
 
         for item in iter {
@@ -606,9 +610,10 @@ impl StorageBackend for RocksBackend {
         let tip_count = self.get_tips().await?.len();
 
         // Count finalized messages
-        let iter = self
-            .db
-            .iterator(IteratorMode::From(&*PREFIX_FIN, rocksdb::Direction::Forward));
+        let iter = self.db.iterator(IteratorMode::From(
+            &*PREFIX_FIN,
+            rocksdb::Direction::Forward,
+        ));
         let mut finalized_count = 0;
 
         for item in iter {
@@ -621,9 +626,10 @@ impl StorageBackend for RocksBackend {
         }
 
         // Count reputation entries
-        let iter = self
-            .db
-            .iterator(IteratorMode::From(&*PREFIX_REP, rocksdb::Direction::Forward));
+        let iter = self.db.iterator(IteratorMode::From(
+            &*PREFIX_REP,
+            rocksdb::Direction::Forward,
+        ));
         let mut reputation_entries = 0;
 
         for item in iter {
@@ -636,9 +642,10 @@ impl StorageBackend for RocksBackend {
         }
 
         // Count conflict sets (unique conflict IDs)
-        let iter = self
-            .db
-            .iterator(IteratorMode::From(&*PREFIX_CONFLICT, rocksdb::Direction::Forward));
+        let iter = self.db.iterator(IteratorMode::From(
+            &*PREFIX_CONFLICT,
+            rocksdb::Direction::Forward,
+        ));
         let mut conflict_ids = std::collections::HashSet::new();
 
         for item in iter {
@@ -672,9 +679,10 @@ impl StorageBackend for RocksBackend {
     }
 
     async fn get_recently_finalized(&self, limit: usize) -> Result<Vec<MessageId>> {
-        let iter = self
-            .db
-            .iterator(IteratorMode::From(&*PREFIX_FIN, rocksdb::Direction::Forward));
+        let iter = self.db.iterator(IteratorMode::From(
+            &*PREFIX_FIN,
+            rocksdb::Direction::Forward,
+        ));
         let mut finalized_ids = Vec::new();
 
         for item in iter {
@@ -760,7 +768,8 @@ impl StorageBackend for RocksBackend {
                 }
 
                 // Extract message ID
-                let id_bytes: [u8; 32] = key[PREFIX_LEN + 8..PREFIX_LEN + 8 + 32].try_into().unwrap();
+                let id_bytes: [u8; 32] =
+                    key[PREFIX_LEN + 8..PREFIX_LEN + 8 + 32].try_into().unwrap();
                 let msg_id = MessageId::from_bytes(id_bytes);
                 message_ids.push(msg_id);
             }

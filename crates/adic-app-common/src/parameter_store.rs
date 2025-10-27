@@ -139,229 +139,269 @@ impl ParameterStore {
         Self::register_param(
             values,
             metadata,
-            "p",
-            "U8",
-            "Constitutional",
-            serde_json::json!(3),
-            ValidationRule::InSet(vec![
-                serde_json::json!(3),
-                serde_json::json!(5),
-                serde_json::json!(7),
-            ]),
-            "Prime base for p-adic valuation",
-        );
-
-        Self::register_param(
-            values,
-            metadata,
-            "d",
-            "U8",
-            "Constitutional",
-            serde_json::json!(3),
-            ValidationRule::InSet(vec![serde_json::json!(3), serde_json::json!(4)]),
-            "Dimension of p-adic feature space",
-        );
-
-        Self::register_param(
-            values,
-            metadata,
-            "rho",
-            "VecU8",
-            "Constitutional",
-            serde_json::json!([2, 2, 1]),
-            ValidationRule::Custom("validate_rho".to_string()),
-            "Axis radii (must be length d, all ≥1)",
-        );
-
-        Self::register_param(
-            values,
-            metadata,
-            "q",
-            "U8",
-            "Constitutional",
-            serde_json::json!(3),
-            ValidationRule::Range {
-                min: serde_json::json!(2),
-                max: serde_json::json!(5),
+            ParameterMetadata {
+                key: "p".to_string(),
+                param_type: "U8".to_string(),
+                governance_class: "Constitutional".to_string(),
+                default_value: serde_json::json!(3),
+                validation: ValidationRule::InSet(vec![
+                    serde_json::json!(3),
+                    serde_json::json!(5),
+                    serde_json::json!(7),
+                ]),
+                description: "Prime base for p-adic valuation".to_string(),
             },
-            "Diversity requirement (distinct balls per axis)",
+        );
+
+        Self::register_param(
+            values,
+            metadata,
+            ParameterMetadata {
+                key: "d".to_string(),
+                param_type: "U8".to_string(),
+                governance_class: "Constitutional".to_string(),
+                default_value: serde_json::json!(3),
+                validation: ValidationRule::InSet(vec![serde_json::json!(3), serde_json::json!(4)]),
+                description: "Dimension of p-adic feature space".to_string(),
+            },
+        );
+
+        Self::register_param(
+            values,
+            metadata,
+            ParameterMetadata {
+                key: "rho".to_string(),
+                param_type: "VecU8".to_string(),
+                governance_class: "Constitutional".to_string(),
+                default_value: serde_json::json!([2, 2, 1]),
+                validation: ValidationRule::Custom("validate_rho".to_string()),
+                description: "Axis radii (must be length d, all ≥1)".to_string(),
+            },
+        );
+
+        Self::register_param(
+            values,
+            metadata,
+            ParameterMetadata {
+                key: "q".to_string(),
+                param_type: "U8".to_string(),
+                governance_class: "Constitutional".to_string(),
+                default_value: serde_json::json!(3),
+                validation: ValidationRule::Range {
+                    min: serde_json::json!(2),
+                    max: serde_json::json!(5),
+                },
+                description: "Diversity requirement (distinct balls per axis)".to_string(),
+            },
         );
 
         // Operational parameters
         Self::register_param(
             values,
             metadata,
-            "k",
-            "U32",
-            "Operational",
-            serde_json::json!(20),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
-            "k-core threshold for F1 finality",
+            ParameterMetadata {
+                key: "k".to_string(),
+                param_type: "U32".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(20),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
+                description: "k-core threshold for F1 finality".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "D",
-            "U32",
-            "Operational",
-            serde_json::json!(12),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
-            "Depth threshold for F1 finality",
+            ParameterMetadata {
+                key: "D".to_string(),
+                param_type: "U32".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(12),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
+                description: "Depth threshold for F1 finality".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "Delta",
-            "U32",
-            "Operational",
-            serde_json::json!(5),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
-            "Window size for finality stabilization",
+            ParameterMetadata {
+                key: "Delta".to_string(),
+                param_type: "U32".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(5),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
+                description: "Window size for finality stabilization".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "lambda",
-            "F64",
-            "Operational",
-            serde_json::json!(1.0),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
-            "MRW proximity weight",
+            ParameterMetadata {
+                key: "lambda".to_string(),
+                param_type: "F64".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(1.0),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
+                description: "MRW proximity weight".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "mu",
-            "F64",
-            "Operational",
-            serde_json::json!(1.0),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
-            "MRW trust weight",
+            ParameterMetadata {
+                key: "mu".to_string(),
+                param_type: "F64".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(1.0),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
+                description: "MRW trust weight".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "alpha",
-            "F64",
-            "Operational",
-            serde_json::json!(1.0),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
-            "MRW proximity exponent",
+            ParameterMetadata {
+                key: "alpha".to_string(),
+                param_type: "F64".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(1.0),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
+                description: "MRW proximity exponent".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "beta",
-            "F64",
-            "Operational",
-            serde_json::json!(1.0),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
-            "MRW trust exponent",
+            ParameterMetadata {
+                key: "beta".to_string(),
+                param_type: "F64".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(1.0),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
+                description: "MRW trust exponent".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "Rmin",
-            "F64",
-            "Operational",
-            serde_json::json!(50.0),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
-            "Minimum reputation for message submission",
+            ParameterMetadata {
+                key: "Rmin".to_string(),
+                param_type: "F64".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(50.0),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
+                description: "Minimum reputation for message submission".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "rmin",
-            "F64",
-            "Operational",
-            serde_json::json!(10.0),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
-            "Minimum reputation weight for parents",
+            ParameterMetadata {
+                key: "rmin".to_string(),
+                param_type: "F64".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(10.0),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
+                description: "Minimum reputation weight for parents".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "m",
-            "U32",
-            "Operational",
-            serde_json::json!(64),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
-            "Quorum committee size",
+            ParameterMetadata {
+                key: "m".to_string(),
+                param_type: "U32".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(64),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
+                description: "Quorum committee size".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "t_bls",
-            "U32",
-            "Operational",
-            serde_json::json!(43), // ⌈2*64/3⌉
-            ValidationRule::Custom("validate_t_bls".to_string()),
-            "BLS threshold (must be ≥ ⌈m/2⌉, ≤ m)",
+            ParameterMetadata {
+                key: "t_bls".to_string(),
+                param_type: "U32".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(43), // ⌈2*64/3⌉
+                validation: ValidationRule::Custom("validate_t_bls".to_string()),
+                description: "BLS threshold (must be ≥ ⌈m/2⌉, ≤ m)".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "replication_r",
-            "U32",
-            "Operational",
-            serde_json::json!(5),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
-            "Storage replication factor",
+            ParameterMetadata {
+                key: "replication_r".to_string(),
+                param_type: "U32".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(5),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
+                description: "Storage replication factor".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "replication_t",
-            "U32",
-            "Operational",
-            serde_json::json!(4),
-            ValidationRule::Custom("validate_replication_t".to_string()),
-            "Storage retrieval threshold (must be ≤ r)",
+            ParameterMetadata {
+                key: "replication_t".to_string(),
+                param_type: "U32".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(4),
+                validation: ValidationRule::Custom("validate_replication_t".to_string()),
+                description: "Storage retrieval threshold (must be ≤ r)".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "challenge_depth",
-            "U32",
-            "Operational",
-            serde_json::json!(5),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
-            "Challenge window depth in epochs",
+            ParameterMetadata {
+                key: "challenge_depth".to_string(),
+                param_type: "U32".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(5),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(1)),
+                description: "Challenge window depth in epochs".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "T_enact",
-            "F64",
-            "Operational",
-            serde_json::json!(1000.0),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
-            "Timelock duration for governance enactment (seconds)",
+            ParameterMetadata {
+                key: "T_enact".to_string(),
+                param_type: "F64".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(1000.0),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(0.0)),
+                description: "Timelock duration for governance enactment (seconds)".to_string(),
+            },
         );
 
         Self::register_param(
             values,
             metadata,
-            "Rmax",
-            "F64",
-            "Operational",
-            serde_json::json!(100_000.0),
-            ValidationRule::GreaterThanOrEqual(serde_json::json!(1.0)),
-            "Maximum reputation cap for voting credits",
+            ParameterMetadata {
+                key: "Rmax".to_string(),
+                param_type: "F64".to_string(),
+                governance_class: "Operational".to_string(),
+                default_value: serde_json::json!(100_000.0),
+                validation: ValidationRule::GreaterThanOrEqual(serde_json::json!(1.0)),
+                description: "Maximum reputation cap for voting credits".to_string(),
+            },
         );
 
         info!("✅ Registered {} governable parameters", metadata.len());
@@ -371,25 +411,13 @@ impl ParameterStore {
     fn register_param(
         values: &mut HashMap<String, serde_json::Value>,
         metadata: &mut HashMap<String, ParameterMetadata>,
-        key: &str,
-        param_type: &str,
-        governance_class: &str,
-        default_value: serde_json::Value,
-        validation: ValidationRule,
-        description: &str,
+        param_metadata: ParameterMetadata,
     ) {
-        values.insert(key.to_string(), default_value.clone());
-        metadata.insert(
-            key.to_string(),
-            ParameterMetadata {
-                key: key.to_string(),
-                param_type: param_type.to_string(),
-                governance_class: governance_class.to_string(),
-                default_value,
-                validation,
-                description: description.to_string(),
-            },
+        values.insert(
+            param_metadata.key.clone(),
+            param_metadata.default_value.clone(),
         );
+        metadata.insert(param_metadata.key.clone(), param_metadata);
     }
 
     /// Update current epoch (called by node)

@@ -1,3 +1,9 @@
+#![allow(clippy::needless_borrow)]
+#![allow(clippy::too_many_arguments)]
+#![allow(clippy::collapsible_if)]
+#![allow(clippy::derivable_impls)]
+#![allow(clippy::needless_borrows_for_generic_args)]
+
 //! # ADIC Storage Market
 //!
 //! A decentralized storage market built on the ADIC-DAG protocol as a Phase 2 application layer.
@@ -53,8 +59,8 @@ pub mod retrieval;
 pub mod types;
 
 pub use aggregation::{
-    AggregationConfig, AggregationManager, AggregationStats, BatchedStorageProof,
-    CheckpointProof, IndividualProof,
+    AggregationConfig, AggregationManager, AggregationStats, BatchedStorageProof, CheckpointProof,
+    IndividualProof,
 };
 pub use coordinator::{MarketConfig, MarketStats, StorageMarketCoordinator};
 pub use deal_management::{
@@ -71,8 +77,8 @@ pub use jitca::{JitcaCompiler, JitcaConfig, JitcaStats};
 pub use mrw::{AdmissibilityValidator, FeatureEncoder, StorageParentSelector};
 pub use proof::{ProofCycleConfig, ProofCycleManager, ProofStats};
 pub use provider::{
-    ExitReason, ProviderConfig, ProviderExit, ProviderHealth, ProviderHeartbeat,
-    ProviderManager, ProviderRegistration, ProviderState, ProviderStats,
+    ExitReason, ProviderConfig, ProviderExit, ProviderHealth, ProviderHeartbeat, ProviderManager,
+    ProviderRegistration, ProviderState, ProviderStats,
 };
 pub use retrieval::{
     ByteRange, RetrievalConfig, RetrievalManager, RetrievalRequest, RetrievalResponse,

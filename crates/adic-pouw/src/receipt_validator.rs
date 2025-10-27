@@ -1,5 +1,5 @@
-use crate::{ChunkAcceptance, Hash, PoUWReceipt, Task, WorkResult};
 use crate::executor::TaskExecutor;
+use crate::{ChunkAcceptance, Hash, PoUWReceipt, Task, WorkResult};
 use adic_challenges::{
     AdjudicationResult, DisputeAdjudicator, DisputeRuling, FraudEvidence, FraudProof, FraudType,
 };
@@ -14,7 +14,8 @@ use std::sync::Arc;
 use tracing::{debug, info, warn};
 
 /// Type alias for async function that provides eligible nodes for arbitration
-pub type EligibleNodesProvider = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Vec<NodeInfo>> + Send>> + Send + Sync>;
+pub type EligibleNodesProvider =
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Vec<NodeInfo>> + Send>> + Send + Sync>;
 
 /// Domain Separation Tag for PoUW receipt signatures (per PoUW III §10.3)
 pub const DST_POUW_RECEIPT: &[u8] = b"ADIC-PoUW-RECEIPT-v1";
@@ -104,9 +105,7 @@ impl WorkResultFraudProof {
         }
 
         // Serialize re-execution proof if available
-        let evidence_data = re_execution_proof.and_then(|proof| {
-            serde_json::to_vec(&proof).ok()
-        });
+        let evidence_data = re_execution_proof.and_then(|proof| serde_json::to_vec(&proof).ok());
 
         let evidence = FraudEvidence {
             fraud_type: FraudType::InvalidResult,
@@ -301,10 +300,7 @@ impl ReceiptValidator {
     ///
     /// Returns Ok(true) if signature is valid, Ok(false) if no signature present,
     /// or Err if signature verification fails.
-    pub fn verify_bls_signature(
-        &self,
-        receipt: &PoUWReceipt,
-    ) -> Result<bool, String> {
+    pub fn verify_bls_signature(&self, receipt: &PoUWReceipt) -> Result<bool, String> {
         // Check if BLS signer is configured
         let signer = match &self.bls_signer {
             Some(s) => s,
@@ -613,7 +609,10 @@ impl ReceiptValidator {
                     expected_output_hash: re_exec_output_hash,
                     claimed_output_hash,
                     re_execution_merkle_root: re_execution_result.execution_proof.merkle_root,
-                    re_execution_states: re_execution_result.execution_proof.intermediate_states.clone(),
+                    re_execution_states: re_execution_result
+                        .execution_proof
+                        .intermediate_states
+                        .clone(),
                     re_executed_at: chrono::Utc::now(),
                 };
 
@@ -621,7 +620,10 @@ impl ReceiptValidator {
             }
 
             // Step 4: Verify execution proof consistency
-            if !self.verify_execution_proof_consistency(&work_result.execution_proof, &re_execution_result.execution_proof) {
+            if !self.verify_execution_proof_consistency(
+                &work_result.execution_proof,
+                &re_execution_result.execution_proof,
+            ) {
                 warn!(
                     chunk_id = acceptance.chunk_id,
                     "⚠️ Execution proof mismatch (output matches but proof differs)"
@@ -633,7 +635,10 @@ impl ReceiptValidator {
                     expected_output_hash: re_exec_output_hash,
                     claimed_output_hash,
                     re_execution_merkle_root: re_execution_result.execution_proof.merkle_root,
-                    re_execution_states: re_execution_result.execution_proof.intermediate_states.clone(),
+                    re_execution_states: re_execution_result
+                        .execution_proof
+                        .intermediate_states
+                        .clone(),
                     re_executed_at: chrono::Utc::now(),
                 };
 
@@ -653,7 +658,12 @@ impl ReceiptValidator {
             );
 
             // Verify execution proof is not empty
-            if work_result.execution_proof.merkle_root.iter().all(|&b| b == 0) {
+            if work_result
+                .execution_proof
+                .merkle_root
+                .iter()
+                .all(|&b| b == 0)
+            {
                 return Err("Invalid execution proof: empty merkle root".to_string());
             }
 
@@ -750,12 +760,12 @@ impl ReceiptValidator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ExecutorConfig;
     use adic_challenges::{AdjudicationConfig, DisputeAdjudicator};
     use adic_consensus::ReputationTracker;
     use adic_crypto::{BLSSignature, Keypair};
     use adic_quorum::QuorumSelector;
     use adic_vrf::VRFService;
-    use crate::ExecutorConfig;
     use chrono::Utc;
 
     fn create_test_receipt(epoch_id: u64) -> PoUWReceipt {
@@ -802,7 +812,9 @@ mod tests {
             1050,
         );
 
-        let result = validator.submit_fraud_proof(&receipt, fraud_proof, 1050).await;
+        let result = validator
+            .submit_fraud_proof(&receipt, fraud_proof, 1050)
+            .await;
         assert!(result.is_ok());
 
         let receipt_hash = validator.compute_receipt_hash(&receipt);
@@ -880,7 +892,9 @@ mod tests {
         );
 
         // Should fail - window expired
-        let result = validator.submit_fraud_proof(&receipt, fraud_proof, 1150).await;
+        let result = validator
+            .submit_fraud_proof(&receipt, fraud_proof, 1150)
+            .await;
         assert!(result.is_err());
     }
 
@@ -893,7 +907,10 @@ mod tests {
 
         // Create task executor
         let keypair = Keypair::generate();
-        let executor = Arc::new(TaskExecutor::new(keypair.clone(), ExecutorConfig::default()));
+        let executor = Arc::new(TaskExecutor::new(
+            keypair.clone(),
+            ExecutorConfig::default(),
+        ));
 
         // Create receipt validator with executor
         let rep_tracker = Arc::new(ReputationTracker::new(0.5));
@@ -1001,6 +1018,9 @@ mod tests {
         let serialized = fraud_proof.proof.evidence.evidence_data.unwrap();
         let deserialized: ReExecutionEvidence = serde_json::from_slice(&serialized).unwrap();
         assert_eq!(deserialized.task_id, evidence.task_id);
-        assert_eq!(deserialized.expected_output_hash, evidence.expected_output_hash);
+        assert_eq!(
+            deserialized.expected_output_hash,
+            evidence.expected_output_hash
+        );
     }
 }

@@ -30,12 +30,8 @@ fn create_proposal(proposer: u8, param: &str, value: &str) -> (PublicKey, [u8; 3
     let proposer_pk = PublicKey::from_bytes([proposer; 32]);
     let param_keys = vec![param.to_string()];
     let new_values = serde_json::json!(vec![value.to_string()]);
-    let proposal_id = GovernanceProposal::compute_id(
-        &proposer_pk,
-        &param_keys,
-        &new_values,
-        Utc::now(),
-    );
+    let proposal_id =
+        GovernanceProposal::compute_id(&proposer_pk, &param_keys, &new_values, Utc::now());
     (proposer_pk, proposal_id)
 }
 
@@ -55,13 +51,11 @@ async fn test_reputation_wash_trading_attack() {
     let min_quorum = 100.0;
 
     let tracker = Arc::new(OverlapPenaltyTracker::new(2.0, 0.9, 20));
-    let voting_engine = VotingEngine::new(rmax, min_quorum)
-        .with_overlap_tracker(tracker.clone());
+    let voting_engine = VotingEngine::new(rmax, min_quorum).with_overlap_tracker(tracker.clone());
 
     // Attacker creates 10 wash trading identities with medium reputation
-    let wash_traders: Vec<(PublicKey, f64)> = (0..10)
-        .map(|i| create_voter(100 + i, 1000.0))
-        .collect();
+    let wash_traders: Vec<(PublicKey, f64)> =
+        (0..10).map(|i| create_voter(100 + i, 1000.0)).collect();
 
     // Honest voter with high reputation
     let (honest_pk, honest_rep) = create_voter(200, 10_000.0); // Increased to 10k
@@ -71,26 +65,33 @@ async fn test_reputation_wash_trading_attack() {
         let (_proposer, proposal_id) = create_proposal(i, "test_param", &format!("value_{}", i));
         let wash_trader_pks: Vec<PublicKey> = wash_traders.iter().map(|(pk, _)| *pk).collect();
 
-        tracker
-            .record_votes(proposal_id, &wash_trader_pks)
-            .await;
+        tracker.record_votes(proposal_id, &wash_trader_pks).await;
     }
 
     // New proposal: wash traders vote YES, honest voter votes NO
-    let (_proposer, malicious_proposal_id) =
-        create_proposal(99, "max_supply", "999999999"); // Malicious increase
+    let (_proposer, malicious_proposal_id) = create_proposal(99, "max_supply", "999999999"); // Malicious increase
 
     let mut votes = Vec::new();
 
     // Wash traders vote YES
     for (pk, rep) in &wash_traders {
         let credits = voting_engine.compute_voting_credits(*rep);
-        votes.push(GovernanceVote::new(malicious_proposal_id, *pk, credits, Ballot::Yes));
+        votes.push(GovernanceVote::new(
+            malicious_proposal_id,
+            *pk,
+            credits,
+            Ballot::Yes,
+        ));
     }
 
     // Honest voter votes NO
     let honest_credits = voting_engine.compute_voting_credits(honest_rep);
-    votes.push(GovernanceVote::new(malicious_proposal_id, honest_pk, honest_credits, Ballot::No));
+    votes.push(GovernanceVote::new(
+        malicious_proposal_id,
+        honest_pk,
+        honest_credits,
+        Ballot::No,
+    ));
 
     // Tally votes with overlap penalties
     let stats = voting_engine
@@ -129,7 +130,10 @@ async fn test_reputation_wash_trading_attack() {
     );
 
     println!("✅ Reputation wash trading attack mitigated:");
-    println!("  Wash traders: {} credits (penalized from {:.1})", yes_votes, theoretical_wash_power);
+    println!(
+        "  Wash traders: {} credits (penalized from {:.1})",
+        yes_votes, theoretical_wash_power
+    );
     println!("  Honest voter: {} credits", no_votes);
     println!("  Penalty reduction: {:.1}%", penalty_reduction * 100.0);
     println!("  Wash effectiveness: {:.1}%", wash_effectiveness * 100.0);
@@ -151,14 +155,10 @@ async fn test_governance_parameter_manipulation() {
     let voting_engine = VotingEngine::new(rmax, min_quorum);
 
     // Attackers: 15 identities with low-medium reputation
-    let attackers: Vec<(PublicKey, f64)> = (0..15)
-        .map(|i| create_voter(i, 500.0))
-        .collect();
+    let attackers: Vec<(PublicKey, f64)> = (0..15).map(|i| create_voter(i, 500.0)).collect();
 
     // Defenders: 8 identities with higher reputation
-    let defenders: Vec<(PublicKey, f64)> = (50..58)
-        .map(|i| create_voter(i, 2000.0))
-        .collect();
+    let defenders: Vec<(PublicKey, f64)> = (50..58).map(|i| create_voter(i, 2000.0)).collect();
 
     // Malicious proposal: increase max supply by 10x
     let (_proposer, proposal_id) = create_proposal(0, "max_supply", "10000000000");
@@ -223,8 +223,7 @@ async fn test_overlap_penalty_evasion_temporal() {
     let min_quorum = 100.0;
 
     let tracker = Arc::new(OverlapPenaltyTracker::new(2.0, 0.9, 20));
-    let _voting_engine = VotingEngine::new(rmax, min_quorum)
-        .with_overlap_tracker(tracker.clone());
+    let _voting_engine = VotingEngine::new(rmax, min_quorum).with_overlap_tracker(tracker.clone());
 
     // Attacker creates 3 groups of 5 identities each
     let group_a: Vec<(PublicKey, f64)> = (0..5).map(|i| create_voter(i, 1000.0)).collect();
@@ -235,27 +234,21 @@ async fn test_overlap_penalty_evasion_temporal() {
     for i in 0..10 {
         let (_, proposal_id) = create_proposal(i, "param", &format!("val_{}", i));
         let group_a_pks: Vec<PublicKey> = group_a.iter().map(|(pk, _)| *pk).collect();
-        tracker
-            .record_votes(proposal_id, &group_a_pks)
-            .await;
+        tracker.record_votes(proposal_id, &group_a_pks).await;
     }
 
     // Phase 2: Group B votes on proposals 10-19
     for i in 10..20 {
         let (_, proposal_id) = create_proposal(i, "param", &format!("val_{}", i));
         let group_b_pks: Vec<PublicKey> = group_b.iter().map(|(pk, _)| *pk).collect();
-        tracker
-            .record_votes(proposal_id, &group_b_pks)
-            .await;
+        tracker.record_votes(proposal_id, &group_b_pks).await;
     }
 
     // Phase 3: Group C votes on proposals 20-29
     for i in 20..30 {
         let (_, proposal_id) = create_proposal(i, "param", &format!("val_{}", i));
         let group_c_pks: Vec<PublicKey> = group_c.iter().map(|(pk, _)| *pk).collect();
-        tracker
-            .record_votes(proposal_id, &group_c_pks)
-            .await;
+        tracker.record_votes(proposal_id, &group_c_pks).await;
     }
 
     // Critical proposal: ALL groups vote together
@@ -268,10 +261,7 @@ async fn test_overlap_penalty_evasion_temporal() {
         .collect();
 
     tracker
-        .record_votes(
-            critical_proposal_id,
-            &all_attackers,
-        )
+        .record_votes(critical_proposal_id, &all_attackers)
         .await;
 
     // Check penalties on all groups
@@ -282,9 +272,7 @@ async fn test_overlap_penalty_evasion_temporal() {
     // Even with temporal splitting, coordinated voting on critical proposal triggers penalties
     // Groups that voted together before should have some penalty
     assert!(
-        group_a_attenuation < 1.0
-            || group_b_attenuation < 1.0
-            || group_c_attenuation < 1.0,
+        group_a_attenuation < 1.0 || group_b_attenuation < 1.0 || group_c_attenuation < 1.0,
         "At least one group should have penalties from previous overlap"
     );
 
@@ -311,12 +299,8 @@ async fn test_canonical_json_collision_attack() {
     // Proposal 1: Increase max_supply
     let param_keys = vec!["max_supply".to_string()];
     let new_values_1 = serde_json::json!(vec!["2000000000".to_string()]);
-    let proposal_1_id = GovernanceProposal::compute_id(
-        &proposer,
-        &param_keys,
-        &new_values_1,
-        timestamp,
-    );
+    let proposal_1_id =
+        GovernanceProposal::compute_id(&proposer, &param_keys, &new_values_1, timestamp);
 
     // Proposal 2: Different parameter change (attempts collision)
     let new_values_2 = serde_json::json!(vec!["2000000001".to_string()]);
@@ -394,9 +378,7 @@ async fn test_low_reputation_spam_attack() {
     let voting_engine = VotingEngine::new(rmax, min_quorum);
 
     // Spammer: 100 identities with 10 ADIC reputation each
-    let spammers: Vec<(PublicKey, f64)> = (0..100)
-        .map(|i| create_voter(i, 10.0))
-        .collect();
+    let spammers: Vec<(PublicKey, f64)> = (0..100).map(|i| create_voter(i, 10.0)).collect();
 
     // Defender: 1 whale with 10,000 ADIC reputation
     let (whale_pk, whale_rep) = create_voter(200, 10_000.0);
@@ -413,7 +395,12 @@ async fn test_low_reputation_spam_attack() {
 
     // Whale votes NO
     let whale_credits = voting_engine.compute_voting_credits(whale_rep);
-    votes.push(GovernanceVote::new(proposal_id, whale_pk, whale_credits, Ballot::No));
+    votes.push(GovernanceVote::new(
+        proposal_id,
+        whale_pk,
+        whale_credits,
+        Ballot::No,
+    ));
 
     let stats = voting_engine
         .tally_votes(&votes, &proposal_id)
@@ -454,7 +441,10 @@ async fn test_low_reputation_spam_attack() {
     println!("  Spammers (100 x 10 ADIC): {} credits", yes_votes);
     println!("  Whale (1 x 10,000 ADIC): {} credits", no_votes);
     println!("  Spam effectiveness: {:.1}%", spam_effectiveness * 100.0);
-    println!("  Quadratic voting reduces 100:1 numerical advantage to {:.1}:1 credit ratio", credit_ratio);
+    println!(
+        "  Quadratic voting reduces 100:1 numerical advantage to {:.1}:1 credit ratio",
+        credit_ratio
+    );
 }
 
 /// Test: Ring Splitting to Evade Detection
@@ -471,8 +461,7 @@ async fn test_ring_splitting_evasion() {
     let min_quorum = 100.0;
 
     let tracker = Arc::new(OverlapPenaltyTracker::new(2.0, 0.9, 20));
-    let _voting_engine = VotingEngine::new(rmax, min_quorum)
-        .with_overlap_tracker(tracker.clone());
+    let _voting_engine = VotingEngine::new(rmax, min_quorum).with_overlap_tracker(tracker.clone());
 
     // Create 3 rings of 4 members each (below typical 5-member detection threshold)
     let ring_1: Vec<(PublicKey, f64)> = (0..4).map(|i| create_voter(i, 1000.0)).collect();
@@ -483,25 +472,19 @@ async fn test_ring_splitting_evasion() {
     for i in 0..8 {
         let (_, prop_id) = create_proposal(i, "param", &format!("val_{}", i));
         let ring_1_pks: Vec<PublicKey> = ring_1.iter().map(|(pk, _)| *pk).collect();
-        tracker
-            .record_votes(prop_id, &ring_1_pks)
-            .await;
+        tracker.record_votes(prop_id, &ring_1_pks).await;
     }
 
     for i in 10..18 {
         let (_, prop_id) = create_proposal(i, "param", &format!("val_{}", i));
         let ring_2_pks: Vec<PublicKey> = ring_2.iter().map(|(pk, _)| *pk).collect();
-        tracker
-            .record_votes(prop_id, &ring_2_pks)
-            .await;
+        tracker.record_votes(prop_id, &ring_2_pks).await;
     }
 
     for i in 20..28 {
         let (_, prop_id) = create_proposal(i, "param", &format!("val_{}", i));
         let ring_3_pks: Vec<PublicKey> = ring_3.iter().map(|(pk, _)| *pk).collect();
-        tracker
-            .record_votes(prop_id, &ring_3_pks)
-            .await;
+        tracker.record_votes(prop_id, &ring_3_pks).await;
     }
 
     // Critical vote: ALL rings coordinate together
@@ -513,9 +496,7 @@ async fn test_ring_splitting_evasion() {
         .map(|(pk, _)| *pk)
         .collect();
 
-    tracker
-        .record_votes(critical_id, &all_rings)
-        .await;
+    tracker.record_votes(critical_id, &all_rings).await;
 
     // Detect rings
     let rings = tracker.detect_rings(3, 0.6).await;

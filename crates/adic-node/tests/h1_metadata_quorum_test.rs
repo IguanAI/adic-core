@@ -29,10 +29,17 @@ async fn test_h1_helper_methods_work() {
 
     // Test that helper methods work without crashing
     let result = node.sync_peer_metadata_to_registry().await;
-    assert!(result.is_ok(), "Metadata sync should succeed even with no network");
+    assert!(
+        result.is_ok(),
+        "Metadata sync should succeed even with no network"
+    );
 
     let eligible = node.get_eligible_quorum_nodes().await.unwrap();
-    assert_eq!(eligible.len(), 0, "Should have no eligible nodes with network disabled");
+    assert_eq!(
+        eligible.len(),
+        0,
+        "Should have no eligible nodes with network disabled"
+    );
 
     println!("✅ H1 helper methods work correctly");
 }

@@ -854,7 +854,10 @@ impl HybridTransport {
     ) -> Result<()> {
         let network_msg = NetworkMessage::FinalityArtifact(artifact);
         let data = serde_json::to_vec(&network_msg).map_err(|e| {
-            TransportError::ConnectionFailed(format!("Failed to serialize finality artifact: {}", e))
+            TransportError::ConnectionFailed(format!(
+                "Failed to serialize finality artifact: {}",
+                e
+            ))
         })?;
 
         // Use consensus priority for finality artifacts
@@ -864,7 +867,10 @@ impl HybridTransport {
 
     /// Broadcast a finality artifact to all connected peers
     /// CRITICAL: Ensures all nodes receive finality proofs for consensus verification
-    pub async fn broadcast_finality_artifact(&self, artifact: adic_finality::FinalityArtifact) -> Result<()> {
+    pub async fn broadcast_finality_artifact(
+        &self,
+        artifact: adic_finality::FinalityArtifact,
+    ) -> Result<()> {
         let connections = self.connection_pool.get_all_connections().await;
         info!(
             "🔍 [BROADCAST_DEBUG] Broadcasting finality artifact for message {} to {} connected peers",
@@ -880,7 +886,10 @@ impl HybridTransport {
                 "🔍 [BROADCAST_DEBUG] Attempting to send artifact to peer {}",
                 peer_id
             );
-            match self.send_finality_artifact(&peer_id, artifact.clone()).await {
+            match self
+                .send_finality_artifact(&peer_id, artifact.clone())
+                .await
+            {
                 Ok(()) => {
                     success_count += 1;
                     info!(
@@ -913,7 +922,10 @@ impl HybridTransport {
     ) -> Result<()> {
         let network_msg = NetworkMessage::ReputationSync(message);
         let data = serde_json::to_vec(&network_msg).map_err(|e| {
-            TransportError::ConnectionFailed(format!("Failed to serialize reputation sync message: {}", e))
+            TransportError::ConnectionFailed(format!(
+                "Failed to serialize reputation sync message: {}",
+                e
+            ))
         })?;
 
         // Use consensus priority for reputation sync (reputation is critical for consensus)

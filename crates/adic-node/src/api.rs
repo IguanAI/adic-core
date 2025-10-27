@@ -1,8 +1,9 @@
 use crate::api_governance::{governance_routes, GovernanceApiState};
-use crate::api_storage_market::{storage_market_routes, StorageMarketApiState};
 use crate::api_sse;
+use crate::api_storage_market::{storage_market_routes, StorageMarketApiState};
 use crate::api_ws;
 use crate::auth::{auth_middleware, rate_limit_middleware, AuthUser};
+use crate::cert_authority::{self, CertificateAuthority};
 use crate::economics_api::{economics_routes, EconomicsApiState};
 use crate::metrics;
 use crate::node::AdicNode;
@@ -42,7 +43,7 @@ struct SubmitMessageRequest {
     features: Option<SubmitFeatures>,
     #[serde(skip_serializing_if = "Option::is_none")]
     parents: Option<Vec<String>>, // Hex-encoded parent message IDs
-    signature: String, // Hex-encoded signature
+    signature: String,        // Hex-encoded signature
     proposer_address: String, // Bech32 adic1... address
     #[serde(skip_serializing_if = "Option::is_none")]
     transfer: Option<SubmitTransfer>, // Optional value transfer
@@ -257,6 +258,14 @@ fn deposit_routes() -> Router<Arc<AppState>> {
         .route("/deposits/:id", get(get_deposit_status))
 }
 
+/// Certificate authority routes for testnet cert signing
+fn cert_routes(ca: CertificateAuthority) -> Router {
+    Router::new()
+        .route("/ca-cert", get(cert_authority::handle_get_ca_cert))
+        .route("/sign-csr", post(cert_authority::handle_sign_csr))
+        .with_state(ca)
+}
+
 pub fn start_api_server(node: AdicNode, host: String, port: u16) -> JoinHandle<()> {
     start_api_server_with_listener(node, host, port, None)
 }
@@ -280,16 +289,38 @@ pub fn start_api_server_with_listener(
         economics: Arc::clone(&node.economics),
     };
 
-    let governance_state = GovernanceApiState {
-        node: node.clone(),
-    };
+    let governance_state = GovernanceApiState { node: node.clone() };
 
-    let storage_market_state = StorageMarketApiState {
-        node: node.clone(),
+    let storage_market_state = StorageMarketApiState { node: node.clone() };
+
+    // Initialize certificate authority for testnet (if CA files exist)
+    let cert_authority = if let Some(ref ca_cert_path) = node.config.network.ca_cert_path {
+        // Derive cert directory from CA cert path
+        let cert_dir = std::path::Path::new(ca_cert_path)
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
+
+        match CertificateAuthority::new(cert_dir) {
+            Ok(ca) => {
+                if ca.is_enabled() {
+                    info!("Certificate Authority enabled for cert signing");
+                    Some(ca)
+                } else {
+                    debug!("Certificate Authority disabled - CA files not present");
+                    None
+                }
+            }
+            Err(e) => {
+                debug!(error = %e, "Failed to initialize Certificate Authority");
+                None
+            }
+        }
+    } else {
+        None
     };
 
     // Build v1 API by composing all domain routers
-    let v1_api = Router::new()
+    let mut v1_api = Router::new()
         .merge(core_routes())
         .merge(message_routes())
         .merge(wallet_routes())
@@ -309,6 +340,11 @@ pub fn start_api_server_with_listener(
         .merge(governance_routes(governance_state))
         // Merge storage market routes (has its own state)
         .merge(storage_market_routes(storage_market_state));
+
+    // Conditionally merge certificate authority routes if enabled
+    if let Some(ca) = cert_authority {
+        v1_api = v1_api.merge(cert_routes(ca));
+    }
 
     // Add Swagger UI for API documentation
     let app = Router::new()
@@ -1248,7 +1284,12 @@ async fn get_reputation(
 }
 
 async fn get_all_conflicts(State(state): State<Arc<AppState>>) -> Response {
-    let conflicts = state.node.consensus.energy_tracker().get_all_conflicts().await;
+    let conflicts = state
+        .node
+        .consensus
+        .energy_tracker()
+        .get_all_conflicts()
+        .await;
 
     let mut conflict_list = Vec::new();
     for (conflict_id, energy) in conflicts {
@@ -2202,7 +2243,12 @@ async fn get_active_energy_conflicts(State(state): State<Arc<AppState>>) -> Resp
     let metrics = state.node.consensus.energy_tracker.get_metrics().await;
 
     // Get all conflicts with their energy levels
-    let all_conflicts = state.node.consensus.energy_tracker().get_all_conflicts().await;
+    let all_conflicts = state
+        .node
+        .consensus
+        .energy_tracker()
+        .get_all_conflicts()
+        .await;
     let mut active_conflicts = Vec::new();
 
     for (conflict_id, conflict_energy) in all_conflicts.iter() {

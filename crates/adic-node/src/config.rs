@@ -200,7 +200,7 @@ impl Default for NodeConfig {
                 bootstrap_peers: vec![],
                 dns_seeds: vec!["_seeds.adicl1.com".to_string()],
                 max_peers: 50,
-                use_production_tls: true,  // Secure by default - use config files to disable for dev
+                use_production_tls: true, // Secure by default - use config files to disable for dev
                 ca_cert_path: None,
                 node_cert_path: None,
                 node_key_path: None,
@@ -325,7 +325,10 @@ impl Default for GovernanceAppConfig {
 
 impl GovernanceAppConfig {
     /// Convert to adic_governance::LifecycleConfig
-    pub fn to_lifecycle_config(&self, epoch_duration_secs: u64) -> adic_governance::LifecycleConfig {
+    pub fn to_lifecycle_config(
+        &self,
+        epoch_duration_secs: u64,
+    ) -> adic_governance::LifecycleConfig {
         use adic_governance::LifecycleConfig;
 
         LifecycleConfig {
@@ -333,16 +336,19 @@ impl GovernanceAppConfig {
             voting_duration_secs: (self.voting_period_epochs * epoch_duration_secs) as i64,
             min_quorum: self.min_quorum,
             rmax: self.rmax,
-            gamma_f1: 1.5, // F1 timelock multiplier
-            gamma_f2: 3.0, // F2 timelock multiplier (stronger for constitutional)
+            gamma_f1: 1.5,             // F1 timelock multiplier
+            gamma_f2: 3.0,             // F2 timelock multiplier (stronger for constitutional)
             min_timelock_secs: 3600.0, // 1 hour minimum
-            committee_size: 100, // Quorum committee size
-            bls_threshold: 67,   // 67-of-100 for BLS signatures
+            committee_size: 100,       // Quorum committee size
+            bls_threshold: 67,         // 67-of-100 for BLS signatures
         }
     }
 
     /// Convert to adic_network::protocol::GovernanceConfig
-    pub fn to_protocol_config(&self, epoch_duration_secs: u64) -> adic_network::protocol::GovernanceConfig {
+    pub fn to_protocol_config(
+        &self,
+        epoch_duration_secs: u64,
+    ) -> adic_network::protocol::GovernanceConfig {
         use adic_network::protocol::GovernanceConfig;
         use std::time::Duration;
 

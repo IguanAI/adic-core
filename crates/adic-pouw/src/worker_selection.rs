@@ -98,7 +98,9 @@ impl WorkerPerformance {
             1.0
         };
 
-        (success_rate * self.average_quality_score * slash_penalty).max(0.0).min(1.0)
+        (success_rate * self.average_quality_score * slash_penalty)
+            .max(0.0)
+            .min(1.0)
     }
 }
 
@@ -165,7 +167,9 @@ impl WorkerSelector {
         }
 
         // Use VRF to deterministically select workers
-        let selected = self.vrf_select_workers(task, eligible, current_epoch).await?;
+        let selected = self
+            .vrf_select_workers(task, eligible, current_epoch)
+            .await?;
 
         // Escrow collateral from selected workers
         let assignments = self
@@ -204,10 +208,7 @@ impl WorkerSelector {
             }
 
             // Get performance score
-            let performance = performance_map
-                .get(&worker)
-                .cloned()
-                .unwrap_or_default();
+            let performance = performance_map.get(&worker).cloned().unwrap_or_default();
             let performance_score = performance.calculate_score();
 
             // Generate VRF value for this worker
@@ -215,11 +216,8 @@ impl WorkerSelector {
             let vrf_value = blake3::hash(&vrf_seed).into();
 
             // Calculate combined selection score
-            let selection_score = self.calculate_selection_score(
-                reputation,
-                performance_score,
-                &vrf_value,
-            );
+            let selection_score =
+                self.calculate_selection_score(reputation, performance_score, &vrf_value);
 
             eligible.push(EligibleWorker {
                 worker,
@@ -364,8 +362,14 @@ impl WorkerSelector {
     ) -> f64 {
         // Convert VRF value to normalized score [0.0, 1.0]
         let vrf_score = u64::from_le_bytes([
-            vrf_value[0], vrf_value[1], vrf_value[2], vrf_value[3],
-            vrf_value[4], vrf_value[5], vrf_value[6], vrf_value[7],
+            vrf_value[0],
+            vrf_value[1],
+            vrf_value[2],
+            vrf_value[3],
+            vrf_value[4],
+            vrf_value[5],
+            vrf_value[6],
+            vrf_value[7],
         ]) as f64
             / u64::MAX as f64;
 
@@ -395,27 +399,21 @@ impl WorkerSelector {
         let mut axis_balls = HashMap::new();
 
         // Axis 1: Region/ASN diversity
-        let region_encoded = self.region_encoder.encode(
-            features.region.as_bytes(),
-            P,
-            PRECISION,
-        );
+        let region_encoded = self
+            .region_encoder
+            .encode(features.region.as_bytes(), P, PRECISION);
         axis_balls.insert(1, region_encoded.ball_id(BALL_RADIUS));
 
         // Axis 2: ASN (network topology)
-        let asn_encoded = self.asn_encoder.encode(
-            features.asn.as_bytes(),
-            P,
-            PRECISION,
-        );
+        let asn_encoded = self
+            .asn_encoder
+            .encode(features.asn.as_bytes(), P, PRECISION);
         axis_balls.insert(2, asn_encoded.ball_id(BALL_RADIUS));
 
         // Axis 3: Stake tier
-        let stake_encoded = self.stake_encoder.encode(
-            features.stake_tier.to_string().as_bytes(),
-            P,
-            PRECISION,
-        );
+        let stake_encoded =
+            self.stake_encoder
+                .encode(features.stake_tier.to_string().as_bytes(), P, PRECISION);
         axis_balls.insert(3, stake_encoded.ball_id(BALL_RADIUS));
 
         axis_balls
@@ -447,15 +445,13 @@ impl WorkerSelector {
             4 => "SA",
             5 => "OC",
             _ => "UNKNOWN",
-        }.to_string();
+        }
+        .to_string();
 
         // ASN: derive from hash bytes 1-4
-        let asn_num = u32::from_be_bytes([
-            hash_bytes[1],
-            hash_bytes[2],
-            hash_bytes[3],
-            hash_bytes[4],
-        ]) % 100_000; // ASNs typically < 100000
+        let asn_num =
+            u32::from_be_bytes([hash_bytes[1], hash_bytes[2], hash_bytes[3], hash_bytes[4]])
+                % 100_000; // ASNs typically < 100000
         let asn = format!("AS{}", asn_num);
 
         // Stake tier: derive from hash bytes 5-8 (simulating balance lookup)
@@ -464,7 +460,10 @@ impl WorkerSelector {
             hash_bytes[6],
             hash_bytes[7],
             hash_bytes[8],
-            0, 0, 0, 0,
+            0,
+            0,
+            0,
+            0,
         ]) % 1_000_000; // Up to 1M ADIC tokens
 
         let features = WorkerFeatures {
@@ -499,10 +498,7 @@ impl WorkerSelector {
         current_epoch: u64,
     ) -> Result<()> {
         let mut performance_map = self.worker_performance.write().await;
-        let mut perf = performance_map
-            .get(worker)
-            .cloned()
-            .unwrap_or_default();
+        let mut perf = performance_map.get(worker).cloned().unwrap_or_default();
 
         match task_outcome {
             TaskOutcome::Success => {
@@ -537,10 +533,7 @@ impl WorkerSelector {
     /// Get worker performance
     pub async fn get_worker_performance(&self, worker: &PublicKey) -> WorkerPerformance {
         let performance_map = self.worker_performance.read().await;
-        performance_map
-            .get(worker)
-            .cloned()
-            .unwrap_or_default()
+        performance_map.get(worker).cloned().unwrap_or_default()
     }
 
     /// Get all workers with performance above threshold
@@ -600,8 +593,8 @@ mod tests {
         let worker3 = PublicKey::from_bytes([3; 32]);
 
         rep_tracker.set_reputation(&worker1, 1000.0).await; // Eligible
-        rep_tracker.set_reputation(&worker2, 300.0).await;  // Below minimum
-        rep_tracker.set_reputation(&worker3, 800.0).await;  // Eligible
+        rep_tracker.set_reputation(&worker2, 300.0).await; // Below minimum
+        rep_tracker.set_reputation(&worker3, 800.0).await; // Eligible
 
         let task = create_test_task([1u8; 32], 2);
         let candidates = vec![worker1, worker2, worker3];
@@ -625,11 +618,8 @@ mod tests {
         let escrow_mgr = Arc::new(EscrowManager::new(balance_mgr.clone()));
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
 
-        let selector = WorkerSelector::new(
-            rep_tracker,
-            escrow_mgr,
-            WorkerSelectionConfig::default(),
-        );
+        let selector =
+            WorkerSelector::new(rep_tracker, escrow_mgr, WorkerSelectionConfig::default());
 
         let worker = PublicKey::from_bytes([10; 32]);
 

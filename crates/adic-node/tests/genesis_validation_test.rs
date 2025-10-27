@@ -272,7 +272,10 @@ fn test_devnet_allows_custom_genesis() {
 
     // This should SUCCEED for devnet bootstrap
     let result = devnet_config.verify_with_canonical(true); // true = bootstrap
-    assert!(result.is_ok(), "Devnet bootstrap should allow custom genesis");
+    assert!(
+        result.is_ok(),
+        "Devnet bootstrap should allow custom genesis"
+    );
 }
 
 /// SECURITY TEST: Canonical mainnet genesis should always validate

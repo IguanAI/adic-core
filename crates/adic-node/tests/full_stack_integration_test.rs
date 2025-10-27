@@ -57,7 +57,8 @@ async fn test_full_governance_flow_with_overlap_penalties() {
 
     // Initialize overlap tracker and voting engine
     let overlap_tracker = Arc::new(OverlapPenaltyTracker::new(2.0, 0.9, 20));
-    let voting_engine = VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
+    let voting_engine =
+        VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
 
     // Simulate 10 historical proposals where ring votes together
     for i in 0..10 {
@@ -73,7 +74,8 @@ async fn test_full_governance_flow_with_overlap_penalties() {
     let new_values = serde_json::json!({"k": 25});
     let timestamp = Utc::now();
 
-    let proposal_id = GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
+    let proposal_id =
+        GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
 
     // Verify proposal ID is deterministic
     let proposal_id_2 =
@@ -130,11 +132,7 @@ async fn test_full_governance_flow_with_overlap_penalties() {
             "Ring member should have attenuation penalty (η = {})",
             eta
         );
-        assert!(
-            eta > 0.3,
-            "Penalty should not be too extreme (η = {})",
-            eta
-        );
+        assert!(eta > 0.3, "Penalty should not be too extreme (η = {})", eta);
     }
 
     // Honest voters should have no penalty
@@ -168,8 +166,12 @@ async fn test_full_governance_flow_with_overlap_penalties() {
         .expect("Should determine result");
 
     let yes_pct = stats.yes / (stats.yes + stats.no);
-    println!("Vote results: Yes={:.1}, No={:.1}, Yes%={:.1}%",
-             stats.yes, stats.no, yes_pct * 100.0);
+    println!(
+        "Vote results: Yes={:.1}, No={:.1}, Yes%={:.1}%",
+        stats.yes,
+        stats.no,
+        yes_pct * 100.0
+    );
     println!("Ring penalties applied, attenuation factors:");
     for (i, (pk, _)) in ring_voters.iter().enumerate() {
         let eta = overlap_tracker.get_attenuation_factor(pk).await;
@@ -245,7 +247,10 @@ async fn test_voting_ring_detection_and_penalties() {
     );
 
     let (participation, attenuation) = ring_a_stats.unwrap();
-    assert!(participation >= 10, "Ring member should have high participation");
+    assert!(
+        participation >= 10,
+        "Ring member should have high participation"
+    );
     assert!(
         attenuation < 0.7,
         "Ring member should have significant penalty (η = {})",
@@ -350,7 +355,8 @@ async fn test_treasury_governance_reputation_integration() {
     });
     let timestamp = Utc::now();
 
-    let proposal_id = GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
+    let proposal_id =
+        GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
 
     // Create treasury grant structure
     let grant = TreasuryGrant {
@@ -406,7 +412,8 @@ async fn test_coordinated_sybil_attack_mitigation() {
     // Expected: Overlap penalties significantly reduce their voting power
 
     let overlap_tracker = Arc::new(OverlapPenaltyTracker::new(3.0, 0.85, 25)); // Stricter params
-    let voting_engine = VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
+    let voting_engine =
+        VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
 
     // Sybil attack: 20 coordinated voters with low reputation
     let sybils: Vec<(PublicKey, f64)> = (0..20)
@@ -436,7 +443,8 @@ async fn test_coordinated_sybil_attack_mitigation() {
     let new_values = serde_json::json!({"k": 5}); // Try to lower k-core threshold
     let timestamp = Utc::now();
 
-    let proposal_id = GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
+    let proposal_id =
+        GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
 
     // All Sybils vote YES
     let mut votes = Vec::new();
@@ -447,7 +455,12 @@ async fn test_coordinated_sybil_attack_mitigation() {
 
     // Whale votes NO
     let whale_credits = voting_engine.compute_voting_credits(whale.1);
-    votes.push(GovernanceVote::new(proposal_id, whale.0, whale_credits, Ballot::No));
+    votes.push(GovernanceVote::new(
+        proposal_id,
+        whale.0,
+        whale_credits,
+        Ballot::No,
+    ));
 
     // Honest voters vote NO
     for (pk, reputation) in &honest_voters {
@@ -511,10 +524,7 @@ async fn test_vrf_quorum_governance_integration() {
     let committee_size = 10;
     let committee: Vec<_> = voters.iter().take(committee_size).cloned().collect();
 
-    println!(
-        "Governance committee selected ({} members)",
-        committee_size
-    );
+    println!("Governance committee selected ({} members)", committee_size);
 
     // Proposal requiring committee vote
     let proposer = committee[0].0;
@@ -522,19 +532,17 @@ async fn test_vrf_quorum_governance_integration() {
     let new_values = serde_json::json!({"min_quorum": 0.2});
     let timestamp = Utc::now();
 
-    let proposal_id = GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
+    let proposal_id =
+        GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
 
     // Committee votes
-    let voting_engine = VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
+    let voting_engine =
+        VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
 
     let mut votes = Vec::new();
     for (i, (pk, reputation)) in committee.iter().enumerate() {
         let credits = voting_engine.compute_voting_credits(*reputation);
-        let ballot = if i < 7 {
-            Ballot::Yes
-        } else {
-            Ballot::No
-        };
+        let ballot = if i < 7 { Ballot::Yes } else { Ballot::No };
         votes.push(GovernanceVote::new(proposal_id, *pk, credits, ballot));
     }
 
@@ -561,7 +569,8 @@ async fn test_governance_performance_under_load() {
     use std::time::Instant;
 
     let overlap_tracker = Arc::new(OverlapPenaltyTracker::new(2.0, 0.9, 20));
-    let voting_engine = VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
+    let voting_engine =
+        VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
 
     // Create 100 voters
     let voters = create_test_voters(100);
@@ -579,8 +588,14 @@ async fn test_governance_performance_under_load() {
     let elapsed = start.elapsed();
     let avg_time = elapsed.as_micros() / 1000;
 
-    println!("Canonical ID computation: {}µs avg (1000 iterations)", avg_time);
-    assert!(avg_time < 100, "ID computation should be < 100µs on average");
+    println!(
+        "Canonical ID computation: {}µs avg (1000 iterations)",
+        avg_time
+    );
+    assert!(
+        avg_time < 100,
+        "ID computation should be < 100µs on average"
+    );
 
     // Benchmark: Vote tallying with 100 voters
     let proposal_id = [42u8; 32];
@@ -615,10 +630,7 @@ async fn test_governance_performance_under_load() {
     let _ = overlap_tracker.apply_penalty(&test_voter, 100.0).await;
     let elapsed = start.elapsed();
 
-    println!(
-        "Overlap penalty computation: {}µs",
-        elapsed.as_micros()
-    );
+    println!("Overlap penalty computation: {}µs", elapsed.as_micros());
     assert!(
         elapsed.as_micros() < 1000,
         "Penalty computation should be < 1ms"

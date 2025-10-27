@@ -66,12 +66,7 @@ async fn test_mrw_bootstrap_single_tip() {
 
     // MRW should handle single tip gracefully
     let result = mrw
-        .select_parents(
-            &new_features,
-            &[tip.id],
-            &*storage,
-            &consensus,
-        )
+        .select_parents(&new_features, &[tip.id], &*storage, &consensus)
         .await;
 
     assert!(result.is_ok());
@@ -115,12 +110,7 @@ async fn test_mrw_bootstrap_few_tips() {
 
     // MRW should handle insufficient tips
     let result = mrw
-        .select_parents(
-            &new_features,
-            &[tip1.id, tip2.id],
-            &*storage,
-            &consensus,
-        )
+        .select_parents(&new_features, &[tip1.id, tip2.id], &*storage, &consensus)
         .await;
 
     assert!(result.is_ok());
@@ -187,12 +177,7 @@ async fn test_mrw_large_tip_set() {
     let start = std::time::Instant::now();
 
     let result = mrw
-        .select_parents(
-            &new_features,
-            &tip_ids,
-            &*storage,
-            &consensus,
-        )
+        .select_parents(&new_features, &tip_ids, &*storage, &consensus)
         .await;
 
     let duration = start.elapsed();
@@ -518,12 +503,7 @@ async fn test_mrw_conflicting_tips() {
 
     // MRW should handle conflicting tips
     let selected = mrw
-        .select_parents(
-            &new_features,
-            &[tip1.id, tip2.id],
-            &storage,
-            &consensus,
-        )
+        .select_parents(&new_features, &[tip1.id, tip2.id], &storage, &consensus)
         .await
         .unwrap();
 

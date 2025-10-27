@@ -309,11 +309,7 @@ impl DealManagementCoordinator {
     }
 
     /// Submit a deal renewal request
-    pub async fn submit_renewal(
-        &self,
-        renewal: DealRenewal,
-        deal: &StorageDeal,
-    ) -> Result<Hash> {
+    pub async fn submit_renewal(&self, renewal: DealRenewal, deal: &StorageDeal) -> Result<Hash> {
         // Validate deal is active
         if deal.status != StorageDealStatus::Active {
             return Err(StorageMarketError::InvalidStateTransition {
@@ -462,7 +458,8 @@ impl DealManagementCoordinator {
             TerminationReason::ClientRequest => {
                 // Client terminates: pays penalty, provider gets payment for work done
                 let penalty_base = (unused_payment.to_base_units() as f64
-                    * self.config.early_termination_penalty) as u64;
+                    * self.config.early_termination_penalty)
+                    as u64;
                 let penalty = AdicAmount::from_base_units(penalty_base);
                 let client_refund_base = unused_payment.to_base_units() - penalty_base;
                 let client_refund = AdicAmount::from_base_units(client_refund_base);
@@ -474,15 +471,15 @@ impl DealManagementCoordinator {
             }
             TerminationReason::ProviderRequest | TerminationReason::ProviderBreach => {
                 // Provider terminates or breaches: client gets full refund + penalty from collateral
-                let penalty_base =
-                    (deal.provider_collateral.to_base_units() as f64 * 0.2) as u64; // 20% penalty
+                let penalty_base = (deal.provider_collateral.to_base_units() as f64 * 0.2) as u64; // 20% penalty
                 let penalty = AdicAmount::from_base_units(penalty_base);
                 let client_refund_base = unused_payment.to_base_units() + penalty_base;
                 let client_refund = AdicAmount::from_base_units(client_refund_base);
                 let provider_payment_base =
                     total_payment.to_base_units() - unused_payment.to_base_units();
                 let provider_payment = AdicAmount::from_base_units(provider_payment_base);
-                let collateral_return_base = deal.provider_collateral.to_base_units() - penalty_base;
+                let collateral_return_base =
+                    deal.provider_collateral.to_base_units() - penalty_base;
                 let collateral_return = AdicAmount::from_base_units(collateral_return_base);
 
                 (client_refund, provider_payment, collateral_return, penalty)
@@ -632,8 +629,8 @@ mod tests {
         let coordinator = DealManagementCoordinator::new(DealManagementConfig::default());
         let deal = create_test_deal();
 
-        let (client_refund, provider_payment, collateral_return, penalty) = coordinator
-            .calculate_termination_amounts(&deal, 600, TerminationReason::ClientRequest);
+        let (client_refund, provider_payment, collateral_return, penalty) =
+            coordinator.calculate_termination_amounts(&deal, 600, TerminationReason::ClientRequest);
 
         // After 500 epochs (600 - 100 start), 500 epochs remain
         // Client should get refund minus 10% penalty
@@ -674,7 +671,10 @@ mod tests {
             AdicAmount::from_adic(1000.0),
         );
 
-        let migration_id = coordinator.submit_migration(migration, &deal).await.unwrap();
+        let migration_id = coordinator
+            .submit_migration(migration, &deal)
+            .await
+            .unwrap();
         assert_ne!(migration_id, [0u8; 32]);
 
         let stored = coordinator.get_migration(&migration_id).await.unwrap();
@@ -693,19 +693,25 @@ mod tests {
         assert!(client_refund.to_base_units() > 0);
 
         // Test provider breach (20% collateral penalty)
-        let (client_refund, _, _, penalty) =
-            coordinator.calculate_termination_amounts(&deal, 600, TerminationReason::ProviderBreach);
+        let (client_refund, _, _, penalty) = coordinator.calculate_termination_amounts(
+            &deal,
+            600,
+            TerminationReason::ProviderBreach,
+        );
         assert!(penalty.to_base_units() > 0);
         assert!(client_refund.to_base_units() > 0);
 
         // Test mutual agreement (no penalty)
-        let (_, _, _, penalty) = coordinator
-            .calculate_termination_amounts(&deal, 600, TerminationReason::MutualAgreement);
+        let (_, _, _, penalty) = coordinator.calculate_termination_amounts(
+            &deal,
+            600,
+            TerminationReason::MutualAgreement,
+        );
         assert_eq!(penalty.to_base_units(), 0);
 
         // Test data corruption (full collateral penalty)
-        let (client_refund, _, collateral_return, penalty) =
-            coordinator.calculate_termination_amounts(&deal, 600, TerminationReason::DataCorruption);
+        let (client_refund, _, collateral_return, penalty) = coordinator
+            .calculate_termination_amounts(&deal, 600, TerminationReason::DataCorruption);
         assert_eq!(client_refund, deal.client_payment_escrow);
         assert_eq!(collateral_return.to_base_units(), 0);
         assert_eq!(penalty, deal.provider_collateral);
@@ -728,8 +734,8 @@ mod tests {
         );
         coordinator.submit_renewal(renewal, &deal).await.unwrap();
 
-        let (client_refund, provider_payment, collateral_return, penalty) = coordinator
-            .calculate_termination_amounts(&deal, 600, TerminationReason::ClientRequest);
+        let (client_refund, provider_payment, collateral_return, penalty) =
+            coordinator.calculate_termination_amounts(&deal, 600, TerminationReason::ClientRequest);
         let termination = DealTermination::new(
             deal.deal_id,
             deal.client,

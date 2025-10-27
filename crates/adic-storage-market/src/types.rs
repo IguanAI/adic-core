@@ -16,11 +16,7 @@ pub enum FinalityStatus {
     /// Message pending finality
     Pending,
     /// F1 (k-core) finality complete
-    F1Complete {
-        k: u32,
-        depth: u32,
-        rep_weight: f64,
-    },
+    F1Complete { k: u32, depth: u32, rep_weight: f64 },
     /// F2 (persistent homology) finality complete
     F2Complete { homology_stable: bool },
 }
@@ -75,13 +71,13 @@ impl adic_app_common::LifecycleState for StorageDealStatus {
 
             // From PendingActivation
             (PendingActivation, Active) => true,
-            (PendingActivation, Failed) => true,    // Provider fails to activate
+            (PendingActivation, Failed) => true, // Provider fails to activate
             (PendingActivation, Terminated) => true, // Client cancels before activation
 
             // From Active
-            (Active, Completed) => true,   // Successful completion after proof cycle
-            (Active, Failed) => true,      // Missed proofs, slashing
-            (Active, Terminated) => true,  // Early termination
+            (Active, Completed) => true, // Successful completion after proof cycle
+            (Active, Failed) => true,    // Missed proofs, slashing
+            (Active, Terminated) => true, // Early termination
 
             // Terminal states cannot transition
             (Completed, _) | (Failed, _) | (Terminated, _) => false,
@@ -519,7 +515,7 @@ mod tests {
             client,
             data_cid,
             1024 * 1024, // 1 MB
-            100, // 100 epochs
+            100,         // 100 epochs
             AdicAmount::from_adic(10.0),
             3, // 3x redundancy
             vec![SettlementRail::AdicNative],
@@ -701,7 +697,9 @@ mod tests {
         assert_eq!(deal.status, StorageDealStatus::Published);
 
         // Valid transition: Published -> PendingActivation
-        assert!(deal.transition_to(StorageDealStatus::PendingActivation).is_ok());
+        assert!(deal
+            .transition_to(StorageDealStatus::PendingActivation)
+            .is_ok());
         assert_eq!(deal.status, StorageDealStatus::PendingActivation);
 
         // Valid transition: PendingActivation -> Active
@@ -744,7 +742,8 @@ mod tests {
         assert_eq!(deal.status, StorageDealStatus::Published); // State unchanged
 
         // Move to terminal state
-        deal.transition_to(StorageDealStatus::PendingActivation).unwrap();
+        deal.transition_to(StorageDealStatus::PendingActivation)
+            .unwrap();
         deal.transition_to(StorageDealStatus::Active).unwrap();
         deal.transition_to(StorageDealStatus::Completed).unwrap();
 

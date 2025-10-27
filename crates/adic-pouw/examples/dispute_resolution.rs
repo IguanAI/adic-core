@@ -1,3 +1,9 @@
+use adic_app_common::escrow::EscrowManager;
+use adic_consensus::ReputationTracker;
+use adic_crypto::Keypair;
+use adic_economics::storage::MemoryStorage;
+use adic_economics::types::{AccountAddress, AdicAmount};
+use adic_economics::BalanceManager;
 /// Advanced example: Dispute Resolution in ADIC PoUW
 ///
 /// This example demonstrates:
@@ -9,14 +15,7 @@
 /// 6. Challenger rewards
 ///
 /// Run with: cargo run --example dispute_resolution
-
 use adic_pouw::*;
-use adic_app_common::escrow::EscrowManager;
-use adic_consensus::ReputationTracker;
-use adic_crypto::Keypair;
-use adic_economics::storage::MemoryStorage;
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
 use adic_types::PublicKey;
 use adic_vrf::VRFService;
 use chrono::Utc;
@@ -49,20 +48,12 @@ async fn main() -> Result<()> {
         },
     );
 
-    let reputation_mgr = PoUWReputationManager::new(
-        rep_tracker.clone(),
-        ReputationConfig::default(),
-    );
+    let reputation_mgr =
+        PoUWReputationManager::new(rep_tracker.clone(), ReputationConfig::default());
 
-    let reward_mgr = RewardManager::new(
-        escrow_mgr.clone(),
-        RewardConfig::default(),
-    );
+    let reward_mgr = RewardManager::new(escrow_mgr.clone(), RewardConfig::default());
 
-    let executor = TaskExecutor::new(
-        Keypair::generate(),
-        ExecutorConfig::default(),
-    );
+    let executor = TaskExecutor::new(Keypair::generate(), ExecutorConfig::default());
 
     println!("   ✅ Components ready\n");
 
@@ -75,12 +66,27 @@ async fn main() -> Result<()> {
     let worker = PublicKey::from_bytes([10u8; 32]);
     let challenger = PublicKey::from_bytes([20u8; 32]);
 
-    balance_mgr.credit(AccountAddress::from_public_key(&sponsor), AdicAmount::from_adic(5000.0))
-        .await.unwrap();
-    balance_mgr.credit(AccountAddress::from_public_key(&worker), AdicAmount::from_adic(500.0))
-        .await.unwrap();
-    balance_mgr.credit(AccountAddress::from_public_key(&challenger), AdicAmount::from_adic(200.0))
-        .await.unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&sponsor),
+            AdicAmount::from_adic(5000.0),
+        )
+        .await
+        .unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&worker),
+            AdicAmount::from_adic(500.0),
+        )
+        .await
+        .unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&challenger),
+            AdicAmount::from_adic(200.0),
+        )
+        .await
+        .unwrap();
 
     rep_tracker.set_reputation(&sponsor, 500.0).await;
     rep_tracker.set_reputation(&worker, 1000.0).await;
@@ -167,11 +173,12 @@ async fn main() -> Result<()> {
     // ============================================================================
     println!("🔍 Verifying challenge evidence...");
 
-    let is_valid = dispute_mgr
-        .verify_evidence(&evidence, &work_result)
-        .await?;
+    let is_valid = dispute_mgr.verify_evidence(&evidence, &work_result).await?;
 
-    println!("   ✅ Evidence verification: {}", if is_valid { "VALID" } else { "INVALID" });
+    println!(
+        "   ✅ Evidence verification: {}",
+        if is_valid { "VALID" } else { "INVALID" }
+    );
 
     if !is_valid {
         println!("   ❌ Evidence invalid, challenge rejected\n");
@@ -193,7 +200,11 @@ async fn main() -> Result<()> {
     println!("   ✅ Committee selected: {} arbitrators", committee.len());
     println!("   📊 Committee members:");
     for (i, arbitrator) in committee.iter().enumerate() {
-        println!("      {}. {}", i + 1, hex::encode(&arbitrator.as_bytes()[..8]));
+        println!(
+            "      {}. {}",
+            i + 1,
+            hex::encode(&arbitrator.as_bytes()[..8])
+        );
     }
     println!();
 
@@ -206,8 +217,7 @@ async fn main() -> Result<()> {
     let votes_for_challenger = 5;
     let votes_for_worker = 2;
 
-    let threshold_met = votes_for_challenger as f64 / committee.len() as f64
-        >= 0.67; // arbitration threshold
+    let threshold_met = votes_for_challenger as f64 / committee.len() as f64 >= 0.67; // arbitration threshold
 
     println!("   📊 Votes for challenger: {}", votes_for_challenger);
     println!("   📊 Votes for worker: {}", votes_for_worker);
@@ -226,7 +236,8 @@ async fn main() -> Result<()> {
         votes_for_worker,
         outcome: DisputeOutcome::ChallengeAccepted,
         reasoning: "Re-execution proof verified. Worker produced incorrect result. \
-                    Challenger's claim is substantiated.".to_string(),
+                    Challenger's claim is substantiated."
+            .to_string(),
         decided_at_epoch: 20,
     };
 
@@ -255,8 +266,14 @@ async fn main() -> Result<()> {
         .await?;
 
     println!("   ✅ Collateral slashed");
-    println!("   👷 Slashed account: {}", hex::encode(&slashing_event.slashed_account.as_bytes()[..8]));
-    println!("   💸 Amount: {} ADIC", task.collateral_requirement.to_base_units() as f64 / 1_000_000.0);
+    println!(
+        "   👷 Slashed account: {}",
+        hex::encode(&slashing_event.slashed_account.as_bytes()[..8])
+    );
+    println!(
+        "   💸 Amount: {} ADIC",
+        task.collateral_requirement.to_base_units() as f64 / 1_000_000.0
+    );
     println!("   📋 Reason: {:?}\n", slashing_event.reason);
 
     // ============================================================================
@@ -267,10 +284,15 @@ async fn main() -> Result<()> {
     let challenger_reward = dispute_mgr.calculate_challenger_reward(task.collateral_requirement);
 
     println!("   ✅ Reward calculated");
-    println!("   💵 Challenger receives: {} ADIC (30% of slashed amount)",
-             challenger_reward.to_base_units() as f64 / 1_000_000.0);
-    println!("   🏛️ Treasury receives: {} ADIC (70% of slashed amount)\n",
-             (task.collateral_requirement.to_base_units() - challenger_reward.to_base_units()) as f64 / 1_000_000.0);
+    println!(
+        "   💵 Challenger receives: {} ADIC (30% of slashed amount)",
+        challenger_reward.to_base_units() as f64 / 1_000_000.0
+    );
+    println!(
+        "   🏛️ Treasury receives: {} ADIC (70% of slashed amount)\n",
+        (task.collateral_requirement.to_base_units() - challenger_reward.to_base_units()) as f64
+            / 1_000_000.0
+    );
 
     // ============================================================================
     // Update Reputations
@@ -288,7 +310,10 @@ async fn main() -> Result<()> {
     println!("   👷 Worker reputation:");
     println!("      Old: {:.2}", worker_rep_update.old_reputation);
     println!("      New: {:.2}", worker_rep_update.new_reputation);
-    println!("      Change: {:.2}", worker_rep_update.new_reputation - worker_rep_update.old_reputation);
+    println!(
+        "      Change: {:.2}",
+        worker_rep_update.new_reputation - worker_rep_update.old_reputation
+    );
 
     // Challenger gains reputation
     let challenger_old_rep = rep_tracker.get_reputation(&challenger).await;
@@ -299,7 +324,10 @@ async fn main() -> Result<()> {
     println!("   🔍 Challenger reputation:");
     println!("      Old: {:.2}", challenger_rep_update.old_reputation);
     println!("      New: {:.2}", challenger_rep_update.new_reputation);
-    println!("      Change: +{:.2}\n", challenger_rep_update.new_reputation - challenger_rep_update.old_reputation);
+    println!(
+        "      Change: +{:.2}\n",
+        challenger_rep_update.new_reputation - challenger_rep_update.old_reputation
+    );
 
     // ============================================================================
     // SCENARIO 2: Invalid Challenge
@@ -329,7 +357,8 @@ async fn main() -> Result<()> {
 
     println!("⚙️ Task 2 executed correctly");
 
-    dispute_mgr.open_challenge_window(&task2.task_id, &work_result2.result_id, 30)
+    dispute_mgr
+        .open_challenge_window(&task2.task_id, &work_result2.result_id, 30)
         .await?;
 
     // Malicious challenger submits false challenge
@@ -357,7 +386,10 @@ async fn main() -> Result<()> {
         .verify_evidence(&false_evidence, &work_result2)
         .await?;
 
-    println!("🔍 Evidence verification: {}", if is_valid2 { "VALID" } else { "INVALID" });
+    println!(
+        "🔍 Evidence verification: {}",
+        if is_valid2 { "VALID" } else { "INVALID" }
+    );
 
     if !is_valid2 {
         println!("   ❌ Challenge evidence is invalid");
@@ -368,13 +400,28 @@ async fn main() -> Result<()> {
         // Penalize malicious challenger
         let malicious_severity = reputation_mgr.calculate_severity("incorrect_result", 5);
         let challenger_penalty = reputation_mgr
-            .update_reputation(&challenger, TaskOutcome::Failure, 0.0, malicious_severity, 35)
+            .update_reputation(
+                &challenger,
+                TaskOutcome::Failure,
+                0.0,
+                malicious_severity,
+                35,
+            )
             .await?;
 
         println!("   📊 Challenger penalty:");
-        println!("      Old reputation: {:.2}", challenger_penalty.old_reputation);
-        println!("      New reputation: {:.2}", challenger_penalty.new_reputation);
-        println!("      Penalty: {:.2}\n", challenger_penalty.old_reputation - challenger_penalty.new_reputation);
+        println!(
+            "      Old reputation: {:.2}",
+            challenger_penalty.old_reputation
+        );
+        println!(
+            "      New reputation: {:.2}",
+            challenger_penalty.new_reputation
+        );
+        println!(
+            "      Penalty: {:.2}\n",
+            challenger_penalty.old_reputation - challenger_penalty.new_reputation
+        );
     }
 
     // ============================================================================
@@ -391,8 +438,10 @@ async fn main() -> Result<()> {
 
     let reward_stats = reward_mgr.get_stats().await;
     println!("\n   Slashing Events:");
-    println!("      Total slashed: {} ADIC",
-             reward_stats.total_collateral_slashed.to_base_units() as f64 / 1_000_000.0);
+    println!(
+        "      Total slashed: {} ADIC",
+        reward_stats.total_collateral_slashed.to_base_units() as f64 / 1_000_000.0
+    );
     println!("      Tasks affected: {}", reward_stats.total_tasks_slashed);
 
     println!("\n🎉 Dispute Resolution Example Complete!\n");

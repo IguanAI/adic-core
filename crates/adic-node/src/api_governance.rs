@@ -443,11 +443,7 @@ async fn cast_vote(
     };
 
     // Cast vote via node
-    match state
-        .node
-        .vote_on_proposal(proposal_id_bytes, ballot)
-        .await
-    {
+    match state.node.vote_on_proposal(proposal_id_bytes, ballot).await {
         Ok(message_id) => {
             // Get voter reputation to compute credits
             let reputation = state
@@ -545,9 +541,7 @@ async fn get_proposal_votes(
 }
 
 /// Get governance parameters
-async fn get_parameters(
-    State(state): State<Arc<GovernanceApiState>>,
-) -> impl IntoResponse {
+async fn get_parameters(State(state): State<Arc<GovernanceApiState>>) -> impl IntoResponse {
     debug!("Getting governance parameters");
 
     if state.node.governance_manager.is_none() {

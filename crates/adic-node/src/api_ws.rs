@@ -125,8 +125,8 @@ pub enum ClientMessage {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ServerMessage {
-    /// Event notification
-    Event { event: NodeEvent },
+    /// Event notification with sequence number
+    Event { sequence: u64, event: NodeEvent },
     /// Subscription confirmation
     Subscribed { events: Vec<String> },
     /// Unsubscription confirmation
@@ -301,6 +301,7 @@ async fn handle_socket(
         medium_rx,
         low_rx,
         cmd_rx,
+        event_bus.clone(),
         metrics.clone(),
     )
     .await
@@ -364,6 +365,7 @@ async fn handle_events(
     mut medium_rx: broadcast::Receiver<NodeEvent>,
     mut low_rx: broadcast::Receiver<NodeEvent>,
     mut cmd_rx: mpsc::UnboundedReceiver<SubscriptionCommand>,
+    event_bus: Arc<EventBus>,
     metrics: Metrics,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     loop {
@@ -401,19 +403,19 @@ async fn handle_events(
             // High priority events
             Ok(event) = high_rx.recv() => {
                 if connection.should_send_event(&event) {
-                    send_event(&mut sender, event, &metrics).await?;
+                    send_event(&mut sender, event, &event_bus, &metrics).await?;
                 }
             }
             // Medium priority events
             Ok(event) = medium_rx.recv() => {
                 if connection.should_send_event(&event) {
-                    send_event(&mut sender, event, &metrics).await?;
+                    send_event(&mut sender, event, &event_bus, &metrics).await?;
                 }
             }
             // Low priority events
             Ok(event) = low_rx.recv() => {
                 if connection.should_send_event(&event) {
-                    send_event(&mut sender, event, &metrics).await?;
+                    send_event(&mut sender, event, &event_bus, &metrics).await?;
                 }
             }
             // If all channels are closed, exit
@@ -424,13 +426,17 @@ async fn handle_events(
     Ok(())
 }
 
-/// Send event to client
+/// Send event to client with sequence number
 async fn send_event(
     sender: &mut SplitSink<WebSocket, Message>,
     event: NodeEvent,
+    event_bus: &Arc<EventBus>,
     metrics: &Metrics,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let server_msg = ServerMessage::Event { event };
+    // Get current sequence number for this event type
+    let sequence = event_bus.get_sequence(event.event_type());
+
+    let server_msg = ServerMessage::Event { sequence, event };
     let json = serde_json::to_string(&server_msg)?;
     sender.send(Message::Text(json)).await?;
 

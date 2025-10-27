@@ -39,7 +39,7 @@ impl SimulatedNetwork {
     fn new(latency_ms: u64, jitter_ms: u64, loss_rate: f64, bandwidth: u64) -> Self {
         Self {
             base_latency_ms: latency_ms,
-            jitter_ms: jitter_ms,
+            jitter_ms,
             packet_loss_rate: loss_rate,
             bandwidth_limit: bandwidth,
             in_flight: Arc::new(Mutex::new(HashMap::new())),
@@ -65,19 +65,20 @@ impl SimulatedNetwork {
         let total_latency = (self.base_latency_ms as i64).saturating_add(jitter).max(0) as u64;
 
         // Track in-flight message
-        self.in_flight
-            .lock()
-            .unwrap()
-            .insert(format!("{}-{}", node_id, hex::encode(msg_id.as_bytes())), msg_id);
+        self.in_flight.lock().unwrap().insert(
+            format!("{}-{}", node_id, hex::encode(msg_id.as_bytes())),
+            msg_id,
+        );
 
         // Simulate transmission delay
         sleep(Duration::from_millis(total_latency)).await;
 
         // Remove from in-flight
-        self.in_flight
-            .lock()
-            .unwrap()
-            .remove(&format!("{}-{}", node_id, hex::encode(msg_id.as_bytes())));
+        self.in_flight.lock().unwrap().remove(&format!(
+            "{}-{}",
+            node_id,
+            hex::encode(msg_id.as_bytes())
+        ));
 
         true
     }
@@ -191,7 +192,12 @@ async fn test_variable_latency_tip_selection() {
 
     // Verify all nodes received messages (with latency)
     for (i, count) in results.iter().enumerate() {
-        assert!(*count > 15, "Node {} should receive most messages despite latency (got {})", i, count);
+        assert!(
+            *count > 15,
+            "Node {} should receive most messages despite latency (got {})",
+            i,
+            count
+        );
     }
 
     let _stats = network.stats();
@@ -232,17 +238,35 @@ async fn test_packet_loss_resilience() {
 
     // With 20% loss, expect ~24 successful, ~6 failed
     // Allow for variance: 30 msgs * 0.8 = 24 expected, use 18 as min (60% of 30, allows 2-sigma variance)
-    assert!(successful >= 18, "Should have at least 18 successful transmissions (got {})", successful);
-    assert_eq!(stats.dropped_count, failed, "Dropped count should match failed transmissions");
+    assert!(
+        successful >= 18,
+        "Should have at least 18 successful transmissions (got {})",
+        successful
+    );
+    assert_eq!(
+        stats.dropped_count, failed,
+        "Dropped count should match failed transmissions"
+    );
 
     let success_rate = (successful as f64) / (messages.len() as f64);
 
     println!("✅ Packet loss resilience test:");
     println!("  Total messages: {}", messages.len());
-    println!("  Successful: {} ({:.1}%)", successful, success_rate * 100.0);
-    println!("  Dropped: {} ({:.1}%)", failed, (failed as f64 / messages.len() as f64) * 100.0);
+    println!(
+        "  Successful: {} ({:.1}%)",
+        successful,
+        success_rate * 100.0
+    );
+    println!(
+        "  Dropped: {} ({:.1}%)",
+        failed,
+        (failed as f64 / messages.len() as f64) * 100.0
+    );
     println!("  Expected loss rate: 20%");
-    println!("  Actual loss rate: {:.1}%", (failed as f64 / messages.len() as f64) * 100.0);
+    println!(
+        "  Actual loss rate: {:.1}%",
+        (failed as f64 / messages.len() as f64) * 100.0
+    );
 }
 
 /// Test: High Jitter Network
@@ -296,8 +320,13 @@ async fn test_high_jitter_tolerance() {
     println!("✅ High jitter tolerance test:");
     println!("  Messages sent: {}", chain.len());
     println!("  Jitter range: ±100ms on 50ms base");
-    println!("  Out-of-order arrivals: {} / {}", out_of_order, chain.len() - 1);
-    println!("  Latency range: {} - {}ms",
+    println!(
+        "  Out-of-order arrivals: {} / {}",
+        out_of_order,
+        chain.len() - 1
+    );
+    println!(
+        "  Latency range: {} - {}ms",
         arrival_times.iter().map(|(_, t)| t).min().unwrap(),
         arrival_times.iter().map(|(_, t)| t).max().unwrap()
     );
@@ -331,8 +360,16 @@ async fn test_bandwidth_constraint() {
     let actual_rate = sent_count as f64 / elapsed_secs;
 
     // Should take ~5 seconds for 50 messages at 10/sec
-    assert!(elapsed_secs >= 4.5, "Should take at least 4.5 seconds (took {:.1}s)", elapsed_secs);
-    assert!(actual_rate <= 11.0, "Rate should be ≤11 msg/s (got {:.1})", actual_rate);
+    assert!(
+        elapsed_secs >= 4.5,
+        "Should take at least 4.5 seconds (took {:.1}s)",
+        elapsed_secs
+    );
+    assert!(
+        actual_rate <= 11.0,
+        "Rate should be ≤11 msg/s (got {:.1})",
+        actual_rate
+    );
 
     println!("✅ Bandwidth constraint test:");
     println!("  Messages sent: {}", sent_count);
@@ -364,7 +401,10 @@ async fn test_node_churn() {
     for node_id in &active_nodes {
         let mut node_view = Vec::new();
         for msg in &initial_dag {
-            if network.transmit(msg.compute_id(), &format!("node_{}", node_id)).await {
+            if network
+                .transmit(msg.compute_id(), &format!("node_{}", node_id))
+                .await
+            {
                 node_view.push(msg.compute_id());
             }
         }
@@ -394,15 +434,25 @@ async fn test_node_churn() {
     let new_msg = create_test_message(vec![new_genesis], 99, vec![99]);
 
     for node_id in &active_nodes {
-        if network.transmit(new_msg.compute_id(), &format!("node_{}", node_id)).await {
-            node_dags.get_mut(node_id).unwrap().push(new_msg.compute_id());
+        if network
+            .transmit(new_msg.compute_id(), &format!("node_{}", node_id))
+            .await
+        {
+            node_dags
+                .get_mut(node_id)
+                .unwrap()
+                .push(new_msg.compute_id());
         }
     }
 
     // Verify all active nodes have reasonable DAG size
     for (node_id, dag) in &node_dags {
-        assert!(dag.len() >= 15, "Node {} should have ≥15 messages after churn (got {})",
-            node_id, dag.len());
+        assert!(
+            dag.len() >= 15,
+            "Node {} should have ≥15 messages after churn (got {})",
+            node_id,
+            dag.len()
+        );
     }
 
     println!("✅ Node churn test:");
@@ -465,7 +515,10 @@ async fn test_network_partition_recovery() {
     // Merge DAGs
     let mut merged_dag = partition_a_dag.clone();
     for msg in &partition_b_dag {
-        if !merged_dag.iter().any(|m| m.compute_id() == msg.compute_id()) {
+        if !merged_dag
+            .iter()
+            .any(|m| m.compute_id() == msg.compute_id())
+        {
             merged_dag.push(msg.clone());
         }
     }
@@ -480,14 +533,20 @@ async fn test_network_partition_recovery() {
     println!("    Reconciliation message created with parents from both partitions");
 
     // Verify merged DAG has messages from both partitions
-    let partition_a_ids: HashSet<MessageId> = partition_a_dag.iter().map(|m| m.compute_id()).collect();
-    let partition_b_ids: HashSet<MessageId> = partition_b_dag.iter().map(|m| m.compute_id()).collect();
+    let partition_a_ids: HashSet<MessageId> =
+        partition_a_dag.iter().map(|m| m.compute_id()).collect();
+    let partition_b_ids: HashSet<MessageId> =
+        partition_b_dag.iter().map(|m| m.compute_id()).collect();
     let merged_ids: HashSet<MessageId> = merged_dag.iter().map(|m| m.compute_id()).collect();
 
-    assert!(partition_a_ids.iter().all(|id| merged_ids.contains(id)),
-        "Merged DAG should contain all partition A messages");
-    assert!(partition_b_ids.iter().all(|id| merged_ids.contains(id)),
-        "Merged DAG should contain all partition B messages");
+    assert!(
+        partition_a_ids.iter().all(|id| merged_ids.contains(id)),
+        "Merged DAG should contain all partition A messages"
+    );
+    assert!(
+        partition_b_ids.iter().all(|id| merged_ids.contains(id)),
+        "Merged DAG should contain all partition B messages"
+    );
 
     println!("✅ Network partition recovery test:");
     println!("  Initial DAG: {} messages", initial_dag.len());
@@ -559,6 +618,12 @@ async fn test_admissibility_under_stress() {
     println!("  Admissible: {}", admissible_count);
     println!("  Inadmissible: {}", inadmissible_count);
 
-    assert!(received.len() >= 18, "Should receive at least 72% of messages despite stress");
-    assert!(admissible_count > inadmissible_count, "Most messages should be admissible");
+    assert!(
+        received.len() >= 18,
+        "Should receive at least 72% of messages despite stress"
+    );
+    assert!(
+        admissible_count > inadmissible_count,
+        "Most messages should be admissible"
+    );
 }

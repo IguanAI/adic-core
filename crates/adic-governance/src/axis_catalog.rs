@@ -172,11 +172,7 @@ impl AxisCatalogManager {
     }
 
     /// Propose adding a new axis
-    async fn propose_add_axis(
-        &self,
-        change: &AxisCatalogChange,
-        current_epoch: u64,
-    ) -> Result<()> {
+    async fn propose_add_axis(&self, change: &AxisCatalogChange, current_epoch: u64) -> Result<()> {
         let axis_id = change.axis_id;
 
         // Check if axis already exists
@@ -256,9 +252,9 @@ impl AxisCatalogManager {
         let axis_id = change.axis_id;
 
         let mut axes = self.axes.write().await;
-        let entry = axes
-            .get_mut(&axis_id)
-            .ok_or_else(|| GovernanceError::AxisCatalogError(format!("Axis {} not found", axis_id)))?;
+        let entry = axes.get_mut(&axis_id).ok_or_else(|| {
+            GovernanceError::AxisCatalogError(format!("Axis {} not found", axis_id))
+        })?;
 
         // Validate new encoder
         let ultrametric_validation = self
@@ -292,9 +288,9 @@ impl AxisCatalogManager {
         let axis_id = change.axis_id;
 
         let mut axes = self.axes.write().await;
-        let entry = axes
-            .get_mut(&axis_id)
-            .ok_or_else(|| GovernanceError::AxisCatalogError(format!("Axis {} not found", axis_id)))?;
+        let entry = axes.get_mut(&axis_id).ok_or_else(|| {
+            GovernanceError::AxisCatalogError(format!("Axis {} not found", axis_id))
+        })?;
 
         // Check if axis is already deprecated
         if entry.status == AxisStatus::Deprecated {
@@ -317,9 +313,9 @@ impl AxisCatalogManager {
     /// Activate an axis (begin migration ramp)
     pub async fn activate_axis(&self, axis_id: u8, current_epoch: u64) -> Result<()> {
         let mut axes = self.axes.write().await;
-        let entry = axes
-            .get_mut(&axis_id)
-            .ok_or_else(|| GovernanceError::AxisCatalogError(format!("Axis {} not found", axis_id)))?;
+        let entry = axes.get_mut(&axis_id).ok_or_else(|| {
+            GovernanceError::AxisCatalogError(format!("Axis {} not found", axis_id))
+        })?;
 
         if entry.status != AxisStatus::Proposed {
             return Err(GovernanceError::AxisCatalogError(format!(
@@ -333,7 +329,11 @@ impl AxisCatalogManager {
 
         info!(
             axis_id,
-            ramp_epochs = entry.migration_plan.as_ref().map(|p| p.ramp_epochs).unwrap_or(0),
+            ramp_epochs = entry
+                .migration_plan
+                .as_ref()
+                .map(|p| p.ramp_epochs)
+                .unwrap_or(0),
             "🚀 Axis activation started"
         );
 
@@ -355,17 +355,16 @@ impl AxisCatalogManager {
     /// Supports both linear and custom weight schedules for smooth transitions.
     pub async fn get_axis_weight(&self, axis_id: u8, current_epoch: u64) -> Result<f64> {
         let axes = self.axes.read().await;
-        let entry = axes
-            .get(&axis_id)
-            .ok_or_else(|| GovernanceError::AxisCatalogError(format!("Axis {} not found", axis_id)))?;
+        let entry = axes.get(&axis_id).ok_or_else(|| {
+            GovernanceError::AxisCatalogError(format!("Axis {} not found", axis_id))
+        })?;
 
         let weight = match entry.status {
             AxisStatus::Proposed => 0.0,
             AxisStatus::Ramping => {
-                let migration_plan = entry
-                    .migration_plan
-                    .as_ref()
-                    .ok_or_else(|| GovernanceError::AxisCatalogError("No migration plan".to_string()))?;
+                let migration_plan = entry.migration_plan.as_ref().ok_or_else(|| {
+                    GovernanceError::AxisCatalogError("No migration plan".to_string())
+                })?;
 
                 let t_start = entry.added_epoch;
                 let t_ramp = migration_plan.ramp_epochs;
@@ -391,10 +390,9 @@ impl AxisCatalogManager {
             }
             AxisStatus::Active => 1.0,
             AxisStatus::Deprecating => {
-                let migration_plan = entry
-                    .migration_plan
-                    .as_ref()
-                    .ok_or_else(|| GovernanceError::AxisCatalogError("No migration plan".to_string()))?;
+                let migration_plan = entry.migration_plan.as_ref().ok_or_else(|| {
+                    GovernanceError::AxisCatalogError("No migration plan".to_string())
+                })?;
 
                 let t_start = entry.deprecated_epoch.unwrap_or(current_epoch);
                 let t_ramp = migration_plan.ramp_epochs;
@@ -820,10 +818,10 @@ impl AxisCatalogManager {
         // In production: Compute from encoder output space
         // For now: Estimate based on distance function type
         match distance_type {
-            "p-adic" => 1024,   // p-adic has many balls
-            "hamming" => 512,   // Hamming distance on strings
-            "discrete" => 256,  // Discrete metric
-            _ => 128,           // Default estimate
+            "p-adic" => 1024,  // p-adic has many balls
+            "hamming" => 512,  // Hamming distance on strings
+            "discrete" => 256, // Discrete metric
+            _ => 128,          // Default estimate
         }
     }
 
@@ -840,7 +838,7 @@ impl AxisCatalogManager {
     fn compute_max_distance(&self, distance_type: &str) -> f64 {
         // In production: Derive from distance function definition
         match distance_type {
-            "p-adic" => 100.0, // p-adic distance is bounded
+            "p-adic" => 100.0,  // p-adic distance is bounded
             "hamming" => 256.0, // Hamming distance on byte strings
             "discrete" => 1.0,  // Discrete metric (0 or 1)
             _ => 1000.0,
@@ -888,11 +886,7 @@ impl AxisCatalogManager {
         }
 
         // Count matching characters at same positions
-        let matches = a
-            .chars()
-            .zip(b.chars())
-            .filter(|(ca, cb)| ca == cb)
-            .count();
+        let matches = a.chars().zip(b.chars()).filter(|(ca, cb)| ca == cb).count();
 
         let max_len = a.len().max(b.len()) as f64;
         if max_len == 0.0 {
@@ -1112,10 +1106,10 @@ mod tests {
         let mut change = create_test_change(3, AxisAction::Add);
         change.migration_plan.ramp_epochs = 1000;
         change.migration_plan.weight_schedule = vec![
-            (0, 0.0),     // Start at 0
-            (500, 0.1),   // Slow start (only 10% at halfway)
-            (800, 0.5),   // Accelerate
-            (1000, 1.0),  // Full weight at end
+            (0, 0.0),    // Start at 0
+            (500, 0.1),  // Slow start (only 10% at halfway)
+            (800, 0.5),  // Accelerate
+            (1000, 1.0), // Full weight at end
         ];
 
         manager.propose_axis_change(&change, 0).await.unwrap();
@@ -1167,7 +1161,10 @@ mod tests {
                 weight_schedule: vec![],
             },
         };
-        manager.propose_axis_change(&deprecate_change, 200).await.unwrap();
+        manager
+            .propose_axis_change(&deprecate_change, 200)
+            .await
+            .unwrap();
 
         // Test linear deprecation: 1 → 0 over 100 epochs
         assert_eq!(manager.get_axis_weight(3, 200).await.unwrap(), 1.0);

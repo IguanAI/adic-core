@@ -148,7 +148,10 @@ impl CheckpointSyncProtocol {
     /// Handle incoming checkpoint sync message
     pub async fn handle_message(&self, message: CheckpointSyncMessage, peer_id: libp2p::PeerId) {
         self.event_sender
-            .send(CheckpointSyncEvent::MessageReceived(Box::new(message), peer_id))
+            .send(CheckpointSyncEvent::MessageReceived(
+                Box::new(message),
+                peer_id,
+            ))
             .ok();
     }
 }

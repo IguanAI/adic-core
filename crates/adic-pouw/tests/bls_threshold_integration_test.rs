@@ -7,7 +7,9 @@
 //! 4. Signature verification
 
 use adic_crypto::{BLSThresholdSigner, Keypair, ThresholdConfig};
-use adic_pouw::{BLSCoordinator, BLSCoordinatorConfig, DKGManager, SigningRequestId, DST_TASK_RECEIPT};
+use adic_pouw::{
+    BLSCoordinator, BLSCoordinatorConfig, DKGManager, SigningRequestId, DST_TASK_RECEIPT,
+};
 use adic_types::PublicKey;
 use std::sync::Arc;
 
@@ -31,8 +33,8 @@ async fn test_full_dkg_to_signing_workflow() {
     }
 
     // Create threshold config for BLS signer
-    let threshold_config = ThresholdConfig::new(committee_size, threshold)
-        .expect("Valid threshold config");
+    let threshold_config =
+        ThresholdConfig::new(committee_size, threshold).expect("Valid threshold config");
 
     // Create BLS threshold signer (shared instance)
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
@@ -49,10 +51,13 @@ async fn test_full_dkg_to_signing_workflow() {
 
     // Step 2: Run DKG ceremony - in production, each participant has their own DKG manager
     // For testing, we simulate multiple managers
-    let threshold_config = ThresholdConfig::new(committee_size, threshold)
-        .expect("Valid threshold config");
+    let threshold_config =
+        ThresholdConfig::new(committee_size, threshold).expect("Valid threshold config");
 
-    println!("🔐 Starting DKG ceremony for {}-of-{} committee", threshold, committee_size);
+    println!(
+        "🔐 Starting DKG ceremony for {}-of-{} committee",
+        threshold, committee_size
+    );
 
     // Create separate DKG managers for each participant (simulating distributed nodes)
     let mut participant_managers: Vec<Arc<DKGManager>> = Vec::new();
@@ -142,7 +147,8 @@ async fn test_full_dkg_to_signing_workflow() {
     println!("\n📝 Creating BLS signing request for PoUW receipt...");
 
     let message = b"test_pouw_receipt_message_epoch_1_task_abc123";
-    let request_id = SigningRequestId::new("pouw-receipt", epoch_id, blake3::hash(message).as_bytes());
+    let request_id =
+        SigningRequestId::new("pouw-receipt", epoch_id, blake3::hash(message).as_bytes());
 
     let _signing_request = coordinator
         .initiate_signing(
@@ -228,11 +234,15 @@ async fn test_full_dkg_to_signing_workflow() {
             prefixed_message.extend_from_slice(message);
 
             // In production with real DKG shares, this would verify successfully
-            let _is_valid = public_key_set.public_key().verify(&sig_tc, &prefixed_message);
+            let _is_valid = public_key_set
+                .public_key()
+                .verify(&sig_tc, &prefixed_message);
 
             // For now, we just verify that the aggregation succeeded
             println!("✅ Threshold signature aggregated successfully!");
-            println!("📝 Note: Full cryptographic verification pending production DKG implementation");
+            println!(
+                "📝 Note: Full cryptographic verification pending production DKG implementation"
+            );
 
             println!("\n🎉 DKG → Signing → Aggregation workflow demonstrated!");
         }
@@ -249,7 +259,10 @@ async fn test_full_dkg_to_signing_workflow() {
     assert!(status.completed, "Signing session should be completed");
 
     println!("\n📊 Final Status:");
-    println!("  Shares collected: {}/{}", status.shares_collected, status.committee_size);
+    println!(
+        "  Shares collected: {}/{}",
+        status.shares_collected, status.committee_size
+    );
     println!("  Threshold: {}", status.threshold);
     println!("  Completed: {}", status.completed);
 }
@@ -337,12 +350,11 @@ async fn test_bls_coordinator_unauthorized_signer() {
     let sig_share = secret_key_share.sign(message);
     let dummy_share = adic_crypto::BLSSignatureShare::new(99, &sig_share).unwrap();
 
-    let result = coordinator.submit_share(&request_id, unauthorized_pk, dummy_share).await;
+    let result = coordinator
+        .submit_share(&request_id, unauthorized_pk, dummy_share)
+        .await;
 
-    assert!(
-        result.is_err(),
-        "Unauthorized signer should be rejected"
-    );
+    assert!(result.is_err(), "Unauthorized signer should be rejected");
 
     println!("✅ Unauthorized signer correctly rejected");
 }

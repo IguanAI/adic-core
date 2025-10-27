@@ -1,7 +1,6 @@
 use crate::error::{PoUWError, Result};
 use crate::types::{
-    Hash, RewardDistribution, RewardType, SlashingEvent, SlashingReason, TaskId,
-    VestingSchedule,
+    Hash, RewardDistribution, RewardType, SlashingEvent, SlashingReason, TaskId, VestingSchedule,
 };
 use adic_app_common::escrow::EscrowManager;
 use adic_app_common::LockId;
@@ -41,13 +40,13 @@ pub struct RewardConfig {
 impl Default for RewardConfig {
     fn default() -> Self {
         Self {
-            base_reward_percentage: 0.7,         // 70% base
-            max_quality_bonus: 0.2,              // 20% quality bonus
-            max_speed_bonus: 0.1,                // 10% speed bonus
-            validator_reward_percentage: 0.05,   // 5% to validators
+            base_reward_percentage: 0.7,       // 70% base
+            max_quality_bonus: 0.2,            // 20% quality bonus
+            max_speed_bonus: 0.1,              // 10% speed bonus
+            validator_reward_percentage: 0.05, // 5% to validators
             enable_vesting: true,
             vesting_threshold: AdicAmount::from_adic(1000.0),
-            vesting_duration_epochs: 100,        // ~1 day if epochs are ~15min
+            vesting_duration_epochs: 100, // ~1 day if epochs are ~15min
         }
     }
 }
@@ -75,8 +74,10 @@ impl RewardManager {
 
         // Calculate validator pool
         let validator_pool_base = total_reward.to_base_units() as f64;
-        let validator_total = (validator_pool_base * self.config.validator_reward_percentage) as u64;
-        let worker_pool = (validator_pool_base * (1.0 - self.config.validator_reward_percentage)) as u64;
+        let validator_total =
+            (validator_pool_base * self.config.validator_reward_percentage) as u64;
+        let worker_pool =
+            (validator_pool_base * (1.0 - self.config.validator_reward_percentage)) as u64;
 
         // Distribute to workers
         let per_worker_base = worker_pool / workers.len().max(1) as u64;
@@ -108,10 +109,7 @@ impl RewardManager {
 
             // Quality bonus (with potential vesting)
             if quality_bonus > 0 {
-                let vesting = self.create_vesting_schedule(
-                    total_quality_bonus,
-                    current_epoch,
-                );
+                let vesting = self.create_vesting_schedule(total_quality_bonus, current_epoch);
 
                 distributions.push(RewardDistribution {
                     recipient: *worker,

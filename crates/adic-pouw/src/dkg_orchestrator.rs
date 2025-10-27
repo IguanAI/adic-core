@@ -99,10 +99,7 @@ impl DKGOrchestrator {
         let our_participant_id = match our_participant_id {
             Some(id) => id,
             None => {
-                info!(
-                    epoch_id,
-                    "Not a committee member, skipping DKG ceremony"
-                );
+                info!(epoch_id, "Not a committee member, skipping DKG ceremony");
                 return Ok(vec![]);
             }
         };
@@ -129,7 +126,9 @@ impl DKGOrchestrator {
         let commitment = self.dkg_manager.generate_commitment(epoch_id).await?;
 
         // Add our own commitment to our DKG manager
-        self.dkg_manager.add_commitment(epoch_id, commitment.clone()).await?;
+        self.dkg_manager
+            .add_commitment(epoch_id, commitment.clone())
+            .await?;
 
         // Track this ceremony
         let ceremony = ActiveCeremony {
@@ -186,7 +185,9 @@ impl DKGOrchestrator {
         from_peer: PeerId,
     ) -> Result<Vec<(PeerId, DKGMessage)>> {
         // Add commitment to DKGManager
-        self.dkg_manager.add_commitment(epoch_id, commitment.clone()).await?;
+        self.dkg_manager
+            .add_commitment(epoch_id, commitment.clone())
+            .await?;
 
         // Update ceremony state
         let mut ceremonies = self.active_ceremonies.write().await;
@@ -210,7 +211,9 @@ impl DKGOrchestrator {
         );
 
         // Check if we have all commitments and haven't sent shares yet
-        if ceremony.commitments_received >= ceremony.committee_members.len() && !ceremony.shares_sent {
+        if ceremony.commitments_received >= ceremony.committee_members.len()
+            && !ceremony.shares_sent
+        {
             info!(epoch_id, "🔐 All commitments received, generating shares");
 
             // Generate shares for all participants
@@ -266,7 +269,10 @@ impl DKGOrchestrator {
     /// Try to finalize ceremony if ready
     ///
     /// Returns completion messages to broadcast if ceremony was finalized
-    async fn try_finalize_ceremony(&self, epoch_id: u64) -> Result<Option<Vec<(PeerId, DKGMessage)>>> {
+    async fn try_finalize_ceremony(
+        &self,
+        epoch_id: u64,
+    ) -> Result<Option<Vec<(PeerId, DKGMessage)>>> {
         // Check if the ceremony is ready to finalize (not if it's already finalized)
         // The state transitions to Verifying when all shares are received
         let ceremony_ready = match self.dkg_manager.get_ceremony_state(epoch_id).await {
@@ -281,7 +287,9 @@ impl DKGOrchestrator {
             let public_key_set = self.dkg_manager.finalize_ceremony(epoch_id).await?;
 
             // Provide PublicKeySet to BLSCoordinator
-            self.bls_coordinator.set_public_key_set(public_key_set).await;
+            self.bls_coordinator
+                .set_public_key_set(public_key_set)
+                .await;
 
             // Get our participant ID
             let ceremonies = self.active_ceremonies.read().await;
@@ -347,12 +355,7 @@ impl DKGOrchestrator {
     }
 
     /// Handle completion notification
-    pub async fn handle_complete(
-        &self,
-        epoch_id: u64,
-        participant_id: usize,
-        from_peer: PeerId,
-    ) {
+    pub async fn handle_complete(&self, epoch_id: u64, participant_id: usize, from_peer: PeerId) {
         info!(
             epoch_id,
             participant_id,

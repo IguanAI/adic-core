@@ -352,9 +352,8 @@ mod tests {
             .unwrap();
 
         // Check that conflict was tracked
-        let is_resolved = engine.is_conflict_resolved(&conflict_id).await;
-        // Conflict may not be resolved immediately (needs more messages)
-        assert!(!is_resolved || is_resolved);
+        let _is_resolved = engine.is_conflict_resolved(&conflict_id).await;
+        // Conflict may not be resolved immediately (needs more messages), so we don't assert on the result
 
         // Check that winner exists (should be one of the two messages)
         let winner = engine.energy_tracker.get_winner(&conflict_id).await;

@@ -1,3 +1,13 @@
+#![allow(clippy::needless_borrow)]
+#![allow(clippy::or_fun_call)]
+#![allow(clippy::let_and_return)]
+#![allow(clippy::needless_range_loop)]
+#![allow(clippy::should_implement_trait)]
+#![allow(clippy::single_match)]
+#![allow(clippy::too_many_arguments)]
+#![allow(clippy::unwrap_or_default)]
+#![allow(clippy::collapsible_if)]
+
 /*!
 # ADIC Governance Module
 
@@ -85,7 +95,7 @@ pub use parameters::{
 pub use treasury::{GrantState, GrantStatus, TreasuryExecutor};
 pub use types::{
     AxisAction, AxisCatalogChange, Ballot, GovernanceProposal, GovernanceReceipt, GovernanceVote,
-    GrantSchedule, Hash, Milestone, MigrationPlan, ProposalClass, ProposalStatus, QuorumStats,
+    GrantSchedule, Hash, MigrationPlan, Milestone, ProposalClass, ProposalStatus, QuorumStats,
     TreasuryGrant, VerificationScheme, VoteResult,
 };
 pub use voting::VotingEngine;

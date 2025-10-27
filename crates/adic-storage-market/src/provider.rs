@@ -374,8 +374,7 @@ impl ProviderManager {
             }
 
             let epochs_since_heartbeat = current_epoch.saturating_sub(state.last_heartbeat_epoch);
-            let max_interval =
-                self.config.heartbeat_interval * self.config.max_missed_heartbeats;
+            let max_interval = self.config.heartbeat_interval * self.config.max_missed_heartbeats;
 
             if epochs_since_heartbeat > max_interval {
                 if state.health != ProviderHealth::Offline {
@@ -436,10 +435,22 @@ impl ProviderManager {
         let providers = self.providers.read().await;
 
         let total = providers.len();
-        let healthy = providers.values().filter(|p| p.health == ProviderHealth::Healthy).count();
-        let degraded = providers.values().filter(|p| p.health == ProviderHealth::Degraded).count();
-        let offline = providers.values().filter(|p| p.health == ProviderHealth::Offline).count();
-        let exiting = providers.values().filter(|p| p.health == ProviderHealth::Exiting).count();
+        let healthy = providers
+            .values()
+            .filter(|p| p.health == ProviderHealth::Healthy)
+            .count();
+        let degraded = providers
+            .values()
+            .filter(|p| p.health == ProviderHealth::Degraded)
+            .count();
+        let offline = providers
+            .values()
+            .filter(|p| p.health == ProviderHealth::Offline)
+            .count();
+        let exiting = providers
+            .values()
+            .filter(|p| p.health == ProviderHealth::Exiting)
+            .count();
 
         let total_capacity: u64 = providers
             .values()

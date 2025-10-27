@@ -3,8 +3,10 @@
 //! Tests BLS signature collection workflow in a governance context.
 //! This test focuses on the network layer integration rather than full governance logic.
 
-use adic_crypto::bls::{generate_threshold_keys, BLSThresholdSigner, ThresholdConfig, dst};
-use adic_network::protocol::{GovernanceConfig, GovernanceMessage, GovernanceProtocol, GovernanceEvent};
+use adic_crypto::bls::{dst, generate_threshold_keys, BLSThresholdSigner, ThresholdConfig};
+use adic_network::protocol::{
+    GovernanceConfig, GovernanceEvent, GovernanceMessage, GovernanceProtocol,
+};
 
 /// Test BLS threshold signature collection for governance receipts
 #[tokio::test]
@@ -19,7 +21,10 @@ async fn test_five_node_bls_governance_receipt() {
     let proposal_id = [42u8; 32];
 
     // Phase 1: Governance tally complete, ready for receipt generation
-    let receipt_message = format!("PASS {} epoch=150 yes=330.0 no=0.0", hex::encode(&proposal_id[..8]));
+    let receipt_message = format!(
+        "PASS {} epoch=150 yes=330.0 no=0.0",
+        hex::encode(&proposal_id[..8])
+    );
     let message_bytes = receipt_message.as_bytes();
     let message_hash = blake3::hash(message_bytes);
 
@@ -31,7 +36,10 @@ async fn test_five_node_bls_governance_receipt() {
         timestamp: 1000,
     };
 
-    protocol.handle_message(request).await.expect("Failed to start signature collection");
+    protocol
+        .handle_message(request)
+        .await
+        .expect("Failed to start signature collection");
 
     // Phase 3: Each committee member signs the receipt
     for i in 0..5 {
@@ -46,12 +54,19 @@ async fn test_five_node_bls_governance_receipt() {
             timestamp: 1000 + i as u64,
         };
 
-        protocol.handle_message(share_msg).await.expect("Failed to submit signature share");
+        protocol
+            .handle_message(share_msg)
+            .await
+            .expect("Failed to submit signature share");
     }
 
     // Phase 4: Verify all 5 shares collected
     let collected_shares = protocol.get_signature_shares(&proposal_id).await.unwrap();
-    assert_eq!(collected_shares.len(), 5, "Should collect all 5 signature shares");
+    assert_eq!(
+        collected_shares.len(),
+        5,
+        "Should collect all 5 signature shares"
+    );
 
     // Phase 5: Aggregate shares into threshold signature (only need 3)
     let threshold_shares = &collected_shares[0..3];
@@ -78,14 +93,20 @@ async fn test_five_node_bls_governance_receipt() {
         timestamp: 2000,
     };
 
-    protocol.handle_message(receipt).await.expect("Failed to process receipt");
+    protocol
+        .handle_message(receipt)
+        .await
+        .expect("Failed to process receipt");
 
     // Verify events were emitted
     let mut sig_share_events = 0;
     while let Some(event) = protocol.try_recv_event().await {
         match event {
             GovernanceEvent::SignatureShareReceived { .. } => sig_share_events += 1,
-            GovernanceEvent::ReceiptReceived { proposal_id: pid, result } => {
+            GovernanceEvent::ReceiptReceived {
+                proposal_id: pid,
+                result,
+            } => {
                 assert_eq!(pid, proposal_id);
                 assert_eq!(result, "pass");
             }
@@ -141,7 +162,9 @@ async fn test_bls_threshold_with_byzantine_faults() {
     assert_eq!(shares.len(), 3);
 
     let threshold_sig = signer.aggregate_shares(&pk_set, &shares).unwrap();
-    assert!(signer.verify(&pk_set, receipt_message, dst::GOV_RECEIPT, &threshold_sig).unwrap());
+    assert!(signer
+        .verify(&pk_set, receipt_message, dst::GOV_RECEIPT, &threshold_sig)
+        .unwrap());
 }
 
 /// Test cross-proposal signature collection isolation
@@ -173,8 +196,12 @@ async fn test_concurrent_governance_receipts() {
 
     // Submit shares for both proposals
     for i in 0..3 {
-        let share_a = signer.sign_share(&sk_shares[i], i, message_a, dst::GOV_RECEIPT).unwrap();
-        let share_b = signer.sign_share(&sk_shares[i], i, message_b, dst::GOV_RECEIPT).unwrap();
+        let share_a = signer
+            .sign_share(&sk_shares[i], i, message_a, dst::GOV_RECEIPT)
+            .unwrap();
+        let share_b = signer
+            .sign_share(&sk_shares[i], i, message_b, dst::GOV_RECEIPT)
+            .unwrap();
 
         protocol
             .handle_message(GovernanceMessage::SignatureShare {
@@ -208,6 +235,10 @@ async fn test_concurrent_governance_receipts() {
     let sig_a = signer.aggregate_shares(&pk_set, &shares_a).unwrap();
     let sig_b = signer.aggregate_shares(&pk_set, &shares_b).unwrap();
 
-    assert!(signer.verify(&pk_set, message_a, dst::GOV_RECEIPT, &sig_a).unwrap());
-    assert!(signer.verify(&pk_set, message_b, dst::GOV_RECEIPT, &sig_b).unwrap());
+    assert!(signer
+        .verify(&pk_set, message_a, dst::GOV_RECEIPT, &sig_a)
+        .unwrap());
+    assert!(signer
+        .verify(&pk_set, message_b, dst::GOV_RECEIPT, &sig_b)
+        .unwrap());
 }

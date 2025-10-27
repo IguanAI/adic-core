@@ -255,6 +255,18 @@ impl DiscoveryProtocol {
                                     "✅ Bootstrap handshake successful"
                                 );
 
+                                // Check for self-connection
+                                if remote_peer_id == self.local_peer_id {
+                                    warn!(
+                                        bootstrap_addr = %addr,
+                                        remote_peer_id = %remote_peer_id,
+                                        local_peer_id = %self.local_peer_id,
+                                        "🔄 Detected self-connection to bootstrap node, closing"
+                                    );
+                                    connection.close(0u32.into(), b"self_connection");
+                                    continue; // Skip to next bootstrap node
+                                }
+
                                 // Add to connection pool - clone the connection so we can use it later
                                 let connection_clone = connection.clone();
                                 if let Err(e) = transport

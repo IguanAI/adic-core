@@ -5,7 +5,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 use tracing::debug;
 
@@ -153,6 +154,7 @@ pub enum NodeEvent {
     PeerConnected {
         peer_id: String,
         address: String,
+        version: Option<String>,
         #[serde(with = "chrono::serde::ts_seconds")]
         timestamp: DateTime<Utc>,
     },
@@ -161,6 +163,7 @@ pub enum NodeEvent {
     PeerDisconnected {
         peer_id: String,
         reason: Option<String>,
+        version: Option<String>,
         #[serde(with = "chrono::serde::ts_seconds")]
         timestamp: DateTime<Utc>,
     },
@@ -808,6 +811,16 @@ pub enum EventPriority {
     Low,
 }
 
+/// Event envelope with sequence number for gap detection
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventEnvelope {
+    /// Monotonically increasing sequence number per event type
+    pub sequence: u64,
+    /// The actual event data
+    #[serde(flatten)]
+    pub event: NodeEvent,
+}
+
 /// Event bus for broadcasting node state changes
 ///
 /// Uses multiple priority channels to ensure high-priority events
@@ -818,6 +831,8 @@ pub struct EventBus {
     medium_priority: broadcast::Sender<NodeEvent>,
     low_priority: broadcast::Sender<NodeEvent>,
     metrics: Arc<std::sync::atomic::AtomicU64>,
+    // Per-event-type sequence counters for gap detection
+    sequence_counters: Arc<Mutex<HashMap<&'static str, u64>>>,
     // Prometheus metrics
     pub events_emitted_total: Option<Arc<prometheus::IntCounter>>,
 }
@@ -834,8 +849,17 @@ impl EventBus {
             medium_priority: medium_tx,
             low_priority: low_tx,
             metrics: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            sequence_counters: Arc::new(Mutex::new(HashMap::new())),
             events_emitted_total: None,
         }
+    }
+
+    /// Get and increment the sequence number for an event type
+    fn next_sequence(&self, event_type: &'static str) -> u64 {
+        let mut counters = self.sequence_counters.lock().unwrap();
+        let counter = counters.entry(event_type).or_insert(0);
+        *counter += 1;
+        *counter
     }
 
     /// Set metrics for event tracking
@@ -883,7 +907,13 @@ impl EventBus {
     ///
     /// Events are routed to the appropriate priority channel based on their type.
     /// If no subscribers are listening, the event is dropped (this is expected).
+    ///
+    /// Note: Sequence numbers are automatically added for gap detection.
     pub fn emit(&self, event: NodeEvent) {
+        // Get sequence number for this event type
+        let event_type = event.event_type();
+        let sequence = self.next_sequence(event_type);
+
         let channel = match event.priority() {
             EventPriority::High => &self.high_priority,
             EventPriority::Medium => &self.medium_priority,
@@ -893,7 +923,8 @@ impl EventBus {
         match channel.send(event.clone()) {
             Ok(subscriber_count) => {
                 debug!(
-                    event_type = event.event_type(),
+                    event_type = event_type,
+                    sequence = sequence,
                     priority = ?event.priority(),
                     subscribers = subscriber_count,
                     "Event emitted"
@@ -909,11 +940,18 @@ impl EventBus {
             Err(_) => {
                 // No subscribers, this is normal and not an error
                 debug!(
-                    event_type = event.event_type(),
+                    event_type = event_type,
+                    sequence = sequence,
                     "Event emitted but no subscribers listening"
                 );
             }
         }
+    }
+
+    /// Get the current sequence number for an event type (for monitoring)
+    pub fn get_sequence(&self, event_type: &str) -> u64 {
+        let counters = self.sequence_counters.lock().unwrap();
+        *counters.get(event_type).unwrap_or(&0)
     }
 
     /// Emit multiple events in a batch

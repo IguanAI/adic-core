@@ -34,13 +34,13 @@ pub struct F2Config {
 impl Default for F2Config {
     fn default() -> Self {
         Self {
-            dimension: 3,         // d = 3 as per paper
-            radius: 5,            // Δ = 5 as per paper
-            axis: 0,              // Use axis 0
-            epsilon: 0.1,         // ε = 0.1 as per paper
-            timeout_ms: 2000,     // 2 second timeout
-            use_streaming: false, // Batch mode by default (backward compatible)
-            max_betti_d: 2,       // Default from existing heuristic
+            dimension: 3,          // d = 3 as per paper
+            radius: 5,             // Δ = 5 as per paper
+            axis: 0,               // Use axis 0
+            epsilon: 0.1,          // ε = 0.1 as per paper
+            timeout_ms: 2000,      // 2 second timeout
+            use_streaming: false,  // Batch mode by default (backward compatible)
+            max_betti_d: 2,        // Default from existing heuristic
             min_persistence: 0.01, // Default from existing heuristic (noise filtering)
         }
     }

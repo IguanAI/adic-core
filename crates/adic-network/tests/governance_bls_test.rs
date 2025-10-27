@@ -6,7 +6,7 @@
 //! - Shares are collected and deduplicated
 //! - Aggregation workflow completes successfully
 
-use adic_crypto::bls::{generate_threshold_keys, BLSThresholdSigner, ThresholdConfig, dst};
+use adic_crypto::bls::{dst, generate_threshold_keys, BLSThresholdSigner, ThresholdConfig};
 use adic_network::protocol::{GovernanceConfig, GovernanceMessage, GovernanceProtocol};
 use adic_types::PublicKey;
 
@@ -37,7 +37,10 @@ async fn test_bls_signature_collection_workflow() {
         timestamp: 1000,
     };
 
-    protocol.handle_message(request).await.expect("Failed to handle request");
+    protocol
+        .handle_message(request)
+        .await
+        .expect("Failed to handle request");
 
     // Verify collection started
     let shares_before = protocol.get_signature_shares(&proposal_id).await;
@@ -57,7 +60,10 @@ async fn test_bls_signature_collection_workflow() {
             timestamp: 1000 + i as u64,
         };
 
-        protocol.handle_message(share_msg).await.expect("Failed to handle share");
+        protocol
+            .handle_message(share_msg)
+            .await
+            .expect("Failed to handle share");
     }
 
     // Verify shares collected
@@ -108,7 +114,9 @@ async fn test_duplicate_signature_shares_rejected() {
         .unwrap();
 
     // Submit share from participant 0
-    let share1 = signer.sign_share(&sk_shares[0], 0, message, dst::GOV_RECEIPT).unwrap();
+    let share1 = signer
+        .sign_share(&sk_shares[0], 0, message, dst::GOV_RECEIPT)
+        .unwrap();
     let signer_pk = PublicKey::from_bytes([0u8; 32]);
 
     protocol
@@ -122,7 +130,14 @@ async fn test_duplicate_signature_shares_rejected() {
         .unwrap();
 
     // Verify 1 share collected
-    assert_eq!(protocol.get_signature_shares(&proposal_id).await.unwrap().len(), 1);
+    assert_eq!(
+        protocol
+            .get_signature_shares(&proposal_id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 
     // Submit duplicate share from same participant
     protocol
@@ -136,7 +151,14 @@ async fn test_duplicate_signature_shares_rejected() {
         .unwrap();
 
     // Verify still only 1 share (duplicate rejected)
-    assert_eq!(protocol.get_signature_shares(&proposal_id).await.unwrap().len(), 1);
+    assert_eq!(
+        protocol
+            .get_signature_shares(&proposal_id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -150,7 +172,9 @@ async fn test_signature_shares_for_unknown_collection_ignored() {
     let message = b"test";
 
     // Submit share WITHOUT starting collection
-    let share = signer.sign_share(&sk_shares[0], 0, message, dst::GOV_RECEIPT).unwrap();
+    let share = signer
+        .sign_share(&sk_shares[0], 0, message, dst::GOV_RECEIPT)
+        .unwrap();
 
     protocol
         .handle_message(GovernanceMessage::SignatureShare {
@@ -194,7 +218,9 @@ async fn test_multiple_concurrent_signature_collections() {
 
     // Add shares to proposal A
     for i in 0..3 {
-        let share = signer.sign_share(&sk_shares[i], i, message_a, dst::GOV_RECEIPT).unwrap();
+        let share = signer
+            .sign_share(&sk_shares[i], i, message_a, dst::GOV_RECEIPT)
+            .unwrap();
         protocol
             .handle_message(GovernanceMessage::SignatureShare {
                 proposal_id: proposal_a,
@@ -208,7 +234,9 @@ async fn test_multiple_concurrent_signature_collections() {
 
     // Add shares to proposal B
     for i in 0..3 {
-        let share = signer.sign_share(&sk_shares[i], i, message_b, dst::GOV_RECEIPT).unwrap();
+        let share = signer
+            .sign_share(&sk_shares[i], i, message_b, dst::GOV_RECEIPT)
+            .unwrap();
         protocol
             .handle_message(GovernanceMessage::SignatureShare {
                 proposal_id: proposal_b,
@@ -231,6 +259,10 @@ async fn test_multiple_concurrent_signature_collections() {
     let sig_a = signer.aggregate_shares(&pk_set, &shares_a).unwrap();
     let sig_b = signer.aggregate_shares(&pk_set, &shares_b).unwrap();
 
-    assert!(signer.verify(&pk_set, message_a, dst::GOV_RECEIPT, &sig_a).unwrap());
-    assert!(signer.verify(&pk_set, message_b, dst::GOV_RECEIPT, &sig_b).unwrap());
+    assert!(signer
+        .verify(&pk_set, message_a, dst::GOV_RECEIPT, &sig_a)
+        .unwrap());
+    assert!(signer
+        .verify(&pk_set, message_b, dst::GOV_RECEIPT, &sig_b)
+        .unwrap());
 }

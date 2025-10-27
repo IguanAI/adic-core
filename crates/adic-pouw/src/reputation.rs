@@ -40,12 +40,12 @@ pub struct ReputationConfig {
 impl Default for ReputationConfig {
     fn default() -> Self {
         Self {
-            acceptance_multiplier: 0.1,    // 10% max increase
-            rejection_multiplier: 0.2,     // 20% max decrease
-            max_delta_per_epoch: 100.0,    // Cap at ±100 per epoch
-            min_reputation: 10.0,          // Cannot fall below 10
-            speed_weight: 0.2,             // 20% weight
-            correctness_weight: 0.5,       // 50% weight
+            acceptance_multiplier: 0.1,       // 10% max increase
+            rejection_multiplier: 0.2,        // 20% max decrease
+            max_delta_per_epoch: 100.0,       // Cap at ±100 per epoch
+            min_reputation: 10.0,             // Cannot fall below 10
+            speed_weight: 0.2,                // 20% weight
+            correctness_weight: 0.5,          // 50% weight
             challenge_resistance_weight: 0.3, // 30% weight
         }
     }
@@ -157,12 +157,16 @@ impl PoUWReputationManager {
         let (new_reputation, quality_score) = if validation_correct {
             // Small bonus for correct validation
             let delta = old_reputation * 0.02; // 2% bonus
-            let capped_delta = self.apply_epoch_cap(validator, delta, current_epoch).await?;
+            let capped_delta = self
+                .apply_epoch_cap(validator, delta, current_epoch)
+                .await?;
             (old_reputation + capped_delta, 1.0)
         } else {
             // Penalty for incorrect validation
             let delta = old_reputation * 0.05; // 5% penalty
-            let capped_delta = self.apply_epoch_cap(validator, -delta, current_epoch).await?;
+            let capped_delta = self
+                .apply_epoch_cap(validator, -delta, current_epoch)
+                .await?;
             (old_reputation + capped_delta, 0.0)
         };
 
@@ -254,11 +258,7 @@ impl PoUWReputationManager {
     }
 
     /// Calculate severity of failure
-    pub fn calculate_severity(
-        &self,
-        failure_type: &str,
-        impact_level: u8,
-    ) -> f64 {
+    pub fn calculate_severity(&self, failure_type: &str, impact_level: u8) -> f64 {
         let base_severity = match failure_type {
             "incorrect_result" => 0.8,
             "missed_deadline" => 0.4,
@@ -322,7 +322,10 @@ mod tests {
         assert_eq!(update.old_reputation, 100.0);
         assert!(update.new_reputation > 100.0);
         assert!(update.new_reputation <= 110.0); // Max 10% increase
-        matches!(update.change_reason, ReputationChangeReason::WorkAccepted { .. });
+        matches!(
+            update.change_reason,
+            ReputationChangeReason::WorkAccepted { .. }
+        );
     }
 
     #[tokio::test]
@@ -343,7 +346,10 @@ mod tests {
         assert_eq!(update.old_reputation, 100.0);
         assert!(update.new_reputation < 100.0);
         assert!(update.new_reputation >= 80.0); // Max 20% decrease
-        matches!(update.change_reason, ReputationChangeReason::WorkRejected { .. });
+        matches!(
+            update.change_reason,
+            ReputationChangeReason::WorkRejected { .. }
+        );
     }
 
     #[tokio::test]
@@ -405,21 +411,13 @@ mod tests {
         let manager = PoUWReputationManager::new(rep_tracker, ReputationConfig::default());
 
         // Perfect execution: fast, accepted, no disputes
-        let quality1 = manager.calculate_quality_score(
-            1000,
-            2000,
-            ValidationResult::Accepted,
-            false,
-        );
+        let quality1 =
+            manager.calculate_quality_score(1000, 2000, ValidationResult::Accepted, false);
         assert!(quality1 > 0.9);
 
         // Poor execution: slow, rejected, disputed
-        let quality2 = manager.calculate_quality_score(
-            5000,
-            2000,
-            ValidationResult::Rejected,
-            true,
-        );
+        let quality2 =
+            manager.calculate_quality_score(5000, 2000, ValidationResult::Rejected, true);
         assert!(quality2 < 0.3);
     }
 

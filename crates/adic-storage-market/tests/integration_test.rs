@@ -40,13 +40,8 @@ impl MarketFixture {
             balance_manager.clone(),
         ));
 
-        let challenge_manager = Arc::new(ChallengeWindowManager::new(
-            ChallengeConfig::default(),
-        ));
-        let vrf_service = Arc::new(VRFService::new(
-            Default::default(),
-            rep_tracker,
-        ));
+        let challenge_manager = Arc::new(ChallengeWindowManager::new(ChallengeConfig::default()));
+        let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker));
 
         let proof_manager = Arc::new(ProofCycleManager::new_for_testing(
             ProofCycleConfig::default(),
@@ -88,9 +83,9 @@ impl MarketFixture {
     async fn create_test_intent(&self) -> StorageDealIntent {
         let mut intent = StorageDealIntent::new(
             self.client,
-            [5u8; 32], // data_cid
+            [5u8; 32],   // data_cid
             1024 * 1024, // 1 MB
-            100,       // 100 epochs
+            100,         // 100 epochs
             AdicAmount::from_adic(1.0),
             1,
             vec![SettlementRail::AdicNative],
@@ -103,9 +98,9 @@ impl MarketFixture {
         let mut acceptance = ProviderAcceptance::new(
             intent_id,
             self.provider,
-            AdicAmount::from_adic(0.5), // Price per epoch
+            AdicAmount::from_adic(0.5),  // Price per epoch
             AdicAmount::from_adic(50.0), // Collateral
-            80.0, // Reputation
+            80.0,                        // Reputation
         );
         acceptance.deposit = AdicAmount::from_adic(0.1); // Set anti-spam deposit
         acceptance
@@ -140,10 +135,7 @@ async fn test_full_deal_lifecycle() {
 
     // Fund both parties
     fixture
-        .fund_accounts(
-            AdicAmount::from_adic(100.0),
-            AdicAmount::from_adic(100.0),
-        )
+        .fund_accounts(AdicAmount::from_adic(100.0), AdicAmount::from_adic(100.0))
         .await;
 
     // 1. Client publishes intent
@@ -282,11 +274,7 @@ async fn test_full_deal_lifecycle() {
             finalized_at_epoch: None,
         };
 
-        fixture
-            .coordinator
-            .submit_proof(proof)
-            .await
-            .unwrap();
+        fixture.coordinator.submit_proof(proof).await.unwrap();
 
         println!("✓ Proof {} submitted for epoch {}", proof_round + 1, epoch);
 
@@ -306,11 +294,7 @@ async fn test_full_deal_lifecycle() {
         fixture.coordinator.advance_epoch().await;
     }
 
-    fixture
-        .coordinator
-        .complete_deal(deal_id)
-        .await
-        .unwrap();
+    fixture.coordinator.complete_deal(deal_id).await.unwrap();
 
     println!("✓ Deal completed");
 
@@ -334,10 +318,7 @@ async fn test_concurrent_deals() {
 
     // Fund accounts generously for multiple deals
     fixture
-        .fund_accounts(
-            AdicAmount::from_adic(1000.0),
-            AdicAmount::from_adic(1000.0),
-        )
+        .fund_accounts(AdicAmount::from_adic(1000.0), AdicAmount::from_adic(1000.0))
         .await;
 
     let mut deal_ids = Vec::new();
@@ -435,7 +416,10 @@ async fn test_concurrent_deals() {
     assert_eq!(stats.active_deals, 5);
     assert_eq!(stats.compiled_deals, 5);
 
-    println!("\n✅ {} concurrent deals managed successfully!", deal_ids.len());
+    println!(
+        "\n✅ {} concurrent deals managed successfully!",
+        deal_ids.len()
+    );
 }
 
 #[tokio::test]
@@ -444,10 +428,7 @@ async fn test_missed_proof_slashing() {
 
     // Fund accounts
     fixture
-        .fund_accounts(
-            AdicAmount::from_adic(100.0),
-            AdicAmount::from_adic(100.0),
-        )
+        .fund_accounts(AdicAmount::from_adic(100.0), AdicAmount::from_adic(100.0))
         .await;
 
     // Create and activate a deal
@@ -523,11 +504,7 @@ async fn test_missed_proof_slashing() {
     // This should trigger slashing after grace period
     for _ in 0..200 {
         fixture.coordinator.advance_epoch().await;
-        fixture
-            .coordinator
-            .check_proof_deadlines()
-            .await
-            .unwrap();
+        fixture.coordinator.check_proof_deadlines().await.unwrap();
     }
 
     // Deal should be marked as failed
@@ -574,10 +551,7 @@ async fn test_market_statistics() {
 
     // Fund accounts
     fixture
-        .fund_accounts(
-            AdicAmount::from_adic(1000.0),
-            AdicAmount::from_adic(1000.0),
-        )
+        .fund_accounts(AdicAmount::from_adic(1000.0), AdicAmount::from_adic(1000.0))
         .await;
 
     // Create 3 intents with delays to ensure unique timestamps
@@ -607,10 +581,7 @@ async fn test_deal_queries() {
     let fixture = MarketFixture::new().await;
 
     fixture
-        .fund_accounts(
-            AdicAmount::from_adic(1000.0),
-            AdicAmount::from_adic(1000.0),
-        )
+        .fund_accounts(AdicAmount::from_adic(1000.0), AdicAmount::from_adic(1000.0))
         .await;
 
     // Create 2 deals for the client
@@ -664,10 +635,7 @@ async fn test_deal_queries() {
     }
 
     // Query client deals
-    let client_deals = fixture
-        .coordinator
-        .get_client_deals(fixture.client)
-        .await;
+    let client_deals = fixture.coordinator.get_client_deals(fixture.client).await;
     assert_eq!(client_deals.len(), 2);
 
     // Query provider deals
@@ -687,10 +655,7 @@ async fn test_challenge_window_creation() {
     // Create basic fixture
     let fixture = MarketFixture::new().await;
     fixture
-        .fund_accounts(
-            AdicAmount::from_adic(1000.0),
-            AdicAmount::from_adic(500.0),
-        )
+        .fund_accounts(AdicAmount::from_adic(1000.0), AdicAmount::from_adic(500.0))
         .await;
 
     // Create and publish intent
@@ -782,7 +747,10 @@ async fn test_challenge_window_creation() {
         .await
         .unwrap();
 
-    println!("📊 Challenge indices generated: {} indices", challenge_indices.len());
+    println!(
+        "📊 Challenge indices generated: {} indices",
+        challenge_indices.len()
+    );
 
     // Build valid Merkle proofs using test helper
     let merkle_proofs: Vec<MerkleProof> = challenge_indices
@@ -809,7 +777,11 @@ async fn test_challenge_window_creation() {
     println!("📤 Submitting storage proof...");
 
     // Submit proof - this should open a challenge window
-    fixture.coordinator.submit_proof(proof.clone()).await.unwrap();
+    fixture
+        .coordinator
+        .submit_proof(proof.clone())
+        .await
+        .unwrap();
 
     println!("✅ Proof submitted successfully");
 
@@ -843,10 +815,7 @@ async fn test_challenge_window_creation() {
         .await
         .unwrap();
 
-    assert_eq!(
-        finalized_count, 1,
-        "Should have finalized 1 expired window"
-    );
+    assert_eq!(finalized_count, 1, "Should have finalized 1 expired window");
 
     println!("✅ Challenge window lifecycle complete");
 }

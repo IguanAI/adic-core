@@ -255,8 +255,7 @@ impl GenesisConfig {
                     "SECURITY: Mainnet bootstrap node MUST use canonical genesis. \
                      Expected hash {}, got {}. \
                      Mainnet genesis allocations cannot be customized.",
-                    canonical_hash,
-                    calculated_hash
+                    canonical_hash, calculated_hash
                 ));
             }
         }
@@ -267,9 +266,7 @@ impl GenesisConfig {
                 if calculated_hash != canonical_hash {
                     return Err(format!(
                         "Genesis hash mismatch for {}. Expected canonical hash {}, got {}",
-                        self.chain_id,
-                        canonical_hash,
-                        calculated_hash
+                        self.chain_id, canonical_hash, calculated_hash
                     ));
                 }
             }

@@ -10,9 +10,8 @@ use adic_economics::storage::MemoryStorage;
 use adic_economics::types::{AccountAddress, AdicAmount};
 use adic_economics::BalanceManager;
 use adic_pouw::{
-    ComputationType, FinalityStatus as PoUWFinalityStatus, ResourceRequirements, Task,
-    TaskManager, TaskManagerConfig, TaskStatus, TaskType, WorkerSelector,
-    WorkerSelectionConfig,
+    ComputationType, FinalityStatus as PoUWFinalityStatus, ResourceRequirements, Task, TaskManager,
+    TaskManagerConfig, TaskStatus, TaskType, WorkerSelectionConfig, WorkerSelector,
 };
 use adic_quorum::{QuorumConfig, QuorumSelector};
 use adic_storage_market::*;
@@ -52,8 +51,10 @@ impl IntegrationFixture {
         let escrow_manager = Arc::new(EscrowManager::new(balance_manager.clone()));
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
         let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker.clone()));
-        let quorum_selector =
-            Arc::new(QuorumSelector::new(vrf_service.clone(), rep_tracker.clone()));
+        let quorum_selector = Arc::new(QuorumSelector::new(
+            vrf_service.clone(),
+            rep_tracker.clone(),
+        ));
         let challenge_manager = Arc::new(ChallengeWindowManager::new(ChallengeConfig::default()));
 
         // Storage Market setup
@@ -159,15 +160,9 @@ impl IntegrationFixture {
     }
 
     async fn setup_reputations(&self) {
-        self.rep_tracker
-            .set_reputation(&self.sponsor, 1000.0)
-            .await;
-        self.rep_tracker
-            .set_reputation(&self.worker1, 800.0)
-            .await;
-        self.rep_tracker
-            .set_reputation(&self.worker2, 750.0)
-            .await;
+        self.rep_tracker.set_reputation(&self.sponsor, 1000.0).await;
+        self.rep_tracker.set_reputation(&self.worker1, 800.0).await;
+        self.rep_tracker.set_reputation(&self.worker2, 750.0).await;
     }
 
     /// Initialize VRF randomness for an epoch (for testing)
@@ -190,7 +185,10 @@ impl IntegrationFixture {
         let commitment = *blake3::hash(&vrf_proof).as_bytes();
 
         let commit = VRFCommit::new(msg.clone(), epoch, commitment, committer, 100.0);
-        self.vrf_service.submit_commit(commit.clone()).await.unwrap();
+        self.vrf_service
+            .submit_commit(commit.clone())
+            .await
+            .unwrap();
 
         // Create VRF reveal
         let reveal = VRFOpen::new(msg, epoch, commit.id(), vrf_proof, committer);
@@ -220,7 +218,10 @@ async fn test_vrf_quorum_pouw_integration() {
         .await
         .unwrap();
     println!("   ✓ Canonical randomness: {:?}", &randomness[0..8]);
-    assert!(randomness.len() >= 8, "Canonical randomness should be available");
+    assert!(
+        randomness.len() >= 8,
+        "Canonical randomness should be available"
+    );
 
     // STEP 2: Quorum uses VRF randomness to select committee
     println!("\n2️⃣ Quorum: Selecting validation committee");
@@ -258,16 +259,19 @@ async fn test_vrf_quorum_pouw_integration() {
 
     println!("   ✓ Quorum selected: {} members", quorum.members.len());
     println!("   ✓ Total size: {}", quorum.total_size);
-    assert!(quorum.members.len() > 0, "Quorum should have at least one member");
+    assert!(
+        quorum.members.len() > 0,
+        "Quorum should have at least one member"
+    );
     assert!(quorum.members.len() <= quorum.total_size);
     // Uniqueness by public key
     {
         use std::collections::HashSet;
         let mut seen = HashSet::new();
-        assert!(quorum
-            .members
-            .iter()
-            .all(|m| seen.insert(m.public_key)), "Members must be unique");
+        assert!(
+            quorum.members.iter().all(|m| seen.insert(m.public_key)),
+            "Members must be unique"
+        );
     }
 
     // STEP 3: PoUW uses VRF for worker lottery
@@ -324,8 +328,15 @@ async fn test_escrow_storage_challenge_integration() {
     println!("1️⃣ Storage: Creating deal");
 
     // Debug: Check client balance before publishing intent
-    let client_balance = fixture.balance_manager.get_balance(fixture.client).await.unwrap();
-    println!("   Debug: Client balance: {} ADIC", client_balance.to_adic());
+    let client_balance = fixture
+        .balance_manager
+        .get_balance(fixture.client)
+        .await
+        .unwrap();
+    println!(
+        "   Debug: Client balance: {} ADIC",
+        client_balance.to_adic()
+    );
 
     let mut intent = StorageDealIntent::new(
         fixture.client,
@@ -409,7 +420,10 @@ async fn test_escrow_storage_challenge_integration() {
         .await
         .unwrap();
 
-    println!("   ✓ Challenge window opened: {}", hex::encode(subject_id.as_bytes()));
+    println!(
+        "   ✓ Challenge window opened: {}",
+        hex::encode(subject_id.as_bytes())
+    );
 
     // Submit challenge
     let challenger = PublicKey::from_bytes([99u8; 32]);
@@ -472,7 +486,11 @@ async fn test_pouw_reputation_integration() {
     println!("   ✓ Task submitted: {}", hex::encode(&task_id));
 
     // Finalize task before worker selection
-    fixture.pouw_task_manager.mark_task_finalized(&task_id, 11).await.unwrap();
+    fixture
+        .pouw_task_manager
+        .mark_task_finalized(&task_id, 11)
+        .await
+        .unwrap();
 
     // Select workers
     let workers = fixture
@@ -516,8 +534,16 @@ async fn test_pouw_reputation_integration() {
         .await;
 
     println!("\n   Updated reputation:");
-    println!("     Worker1: {:.2} (+{:.2})", new_rep1, new_rep1 - initial_rep1);
-    println!("     Worker2: {:.2} (+{:.2})", new_rep2, new_rep2 - initial_rep2);
+    println!(
+        "     Worker1: {:.2} (+{:.2})",
+        new_rep1,
+        new_rep1 - initial_rep1
+    );
+    println!(
+        "     Worker2: {:.2} (+{:.2})",
+        new_rep2,
+        new_rep2 - initial_rep2
+    );
 
     println!("\n✅ PoUW → Reputation integration successful!");
 }
@@ -576,7 +602,10 @@ async fn test_full_stack_integration() {
         .open_window(challenge_subject_id, epoch)
         .await
         .unwrap();
-    println!("   ✓ Window: {} (duration: 10 epochs)", hex::encode(challenge_subject_id.as_bytes()));
+    println!(
+        "   ✓ Window: {} (duration: 10 epochs)",
+        hex::encode(challenge_subject_id.as_bytes())
+    );
 
     // 4. PoUW task for validation
     println!("\n4️⃣ PoUW: Task submission");
@@ -637,7 +666,11 @@ async fn test_full_stack_integration() {
         .select_committee(epoch, &quorum_config, eligible_nodes)
         .await
         .unwrap();
-    println!("   ✓ Quorum: {} members, total size: {}", quorum.members.len(), quorum.total_size);
+    println!(
+        "   ✓ Quorum: {} members, total size: {}",
+        quorum.members.len(),
+        quorum.total_size
+    );
 
     // 6. Reputation updates
     println!("\n6️⃣ Reputation: Performance updates");
@@ -758,11 +791,7 @@ async fn test_storage_vrf_challenge_generation() {
     let challenge_epoch = epoch + 20;
     fixture.initialize_vrf_randomness(challenge_epoch).await;
 
-    let deal = fixture
-        .storage_coordinator
-        .get_deal(deal_id)
-        .await
-        .unwrap();
+    let deal = fixture.storage_coordinator.get_deal(deal_id).await.unwrap();
 
     let challenges = fixture
         .storage_coordinator
@@ -771,8 +800,15 @@ async fn test_storage_vrf_challenge_generation() {
         .await
         .unwrap();
 
-    println!("   ✓ Generated {} challenges for epoch {}", challenges.len(), challenge_epoch);
-    println!("   ✓ Challenge indices: {:?}", &challenges[0..challenges.len().min(5)]);
+    println!(
+        "   ✓ Generated {} challenges for epoch {}",
+        challenges.len(),
+        challenge_epoch
+    );
+    println!(
+        "   ✓ Challenge indices: {:?}",
+        &challenges[0..challenges.len().min(5)]
+    );
 
     // Verify challenges are deterministic (regenerating should give same results)
     let challenges_verify = fixture
@@ -894,7 +930,11 @@ async fn test_storage_proof_quorum_verification() {
         .await
         .unwrap();
 
-    println!("   ✓ Deal {} activated with Merkle root {}", deal_id, hex::encode(merkle_root));
+    println!(
+        "   ✓ Deal {} activated with Merkle root {}",
+        deal_id,
+        hex::encode(merkle_root)
+    );
 
     // STEP 2: Select quorum for proof verification
     println!("\n2️⃣ Quorum: Selecting validators for proof verification");
@@ -945,11 +985,7 @@ async fn test_storage_proof_quorum_verification() {
     // STEP 3: Simulate proof verification by quorum
     println!("\n3️⃣ Verification: Quorum validates storage proof");
 
-    let deal = fixture
-        .storage_coordinator
-        .get_deal(deal_id)
-        .await
-        .unwrap();
+    let deal = fixture.storage_coordinator.get_deal(deal_id).await.unwrap();
 
     let challenges = fixture
         .storage_coordinator
@@ -1001,7 +1037,10 @@ async fn test_storage_proof_quorum_verification() {
         .await;
 
     assert_eq!(stats.total_proofs, 1, "Should have 1 verified proof");
-    println!("   ✓ Proof stats: {} total proofs, {} payment released", stats.total_proofs, stats.total_payment_released);
+    println!(
+        "   ✓ Proof stats: {} total proofs, {} payment released",
+        stats.total_proofs, stats.total_payment_released
+    );
 
     println!("\n✅ Storage proof + quorum verification successful!");
 }
@@ -1113,11 +1152,7 @@ async fn test_pouw_storage_dispute_resolution() {
     println!("\n2️⃣ Provider: Submitting invalid storage proof (fraud attempt)");
 
     let challenge_epoch = epoch + 20;
-    let deal = fixture
-        .storage_coordinator
-        .get_deal(deal_id)
-        .await
-        .unwrap();
+    let deal = fixture.storage_coordinator.get_deal(deal_id).await.unwrap();
 
     let challenges = fixture
         .storage_coordinator
@@ -1172,7 +1207,10 @@ async fn test_pouw_storage_dispute_resolution() {
         .await
         .unwrap();
 
-    println!("   ✓ Challenge window opened: {}", hex::encode(dispute_subject.as_bytes()));
+    println!(
+        "   ✓ Challenge window opened: {}",
+        hex::encode(dispute_subject.as_bytes())
+    );
 
     // Client challenges the provider's failure
     let challenger = PublicKey::from_bytes(*fixture.client.as_bytes());
@@ -1200,7 +1238,7 @@ async fn test_pouw_storage_dispute_resolution() {
         collateral_requirement: AdicAmount::from_adic(25.0),
         deadline_epoch: challenge_epoch + 50,
         min_reputation: 1000.0, // High reputation required for arbitration
-        worker_count: 3, // Multiple arbitrators
+        worker_count: 3,        // Multiple arbitrators
         created_at: chrono::Utc::now(),
         status: TaskStatus::Submitted,
         finality_status: PoUWFinalityStatus::Pending,
@@ -1246,11 +1284,7 @@ async fn test_pouw_storage_dispute_resolution() {
 
     let arbitration_quorum = fixture
         .quorum_selector
-        .select_committee(
-            challenge_epoch + 2,
-            &quorum_config,
-            eligible_arbitrators,
-        )
+        .select_committee(challenge_epoch + 2, &quorum_config, eligible_arbitrators)
         .await
         .unwrap();
 
@@ -1270,7 +1304,10 @@ async fn test_pouw_storage_dispute_resolution() {
         .await
         .unwrap();
 
-    println!("   Provider balance before slashing: {} ADIC", provider_balance_before.to_adic());
+    println!(
+        "   Provider balance before slashing: {} ADIC",
+        provider_balance_before.to_adic()
+    );
 
     // In a real system, the arbitration quorum would:
     // 1. Review the dispute evidence
@@ -1292,11 +1329,17 @@ async fn test_pouw_storage_dispute_resolution() {
     // Convert provider AccountAddress to PublicKey for reputation update
     // In real system, there would be a proper mapping
     let provider_pubkey = PublicKey::from_bytes(*fixture.provider.as_bytes());
-    fixture.rep_tracker.set_reputation(&provider_pubkey, 50.0).await;
+    fixture
+        .rep_tracker
+        .set_reputation(&provider_pubkey, 50.0)
+        .await;
 
     let provider_rep = fixture.rep_tracker.get_reputation(&provider_pubkey).await;
 
-    println!("   ✓ Provider reputation after penalty: {:.2}", provider_rep);
+    println!(
+        "   ✓ Provider reputation after penalty: {:.2}",
+        provider_rep
+    );
 
     println!("\n✅ PoUW + Storage dispute resolution successful!");
     println!("   Complete flow: Fraud detection → Challenge → PoUW arbitration → Slashing → Reputation penalty");

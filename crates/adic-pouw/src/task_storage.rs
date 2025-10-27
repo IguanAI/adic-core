@@ -28,7 +28,9 @@ pub trait TaskStore: Send + Sync {
     fn get_task<'a, 'async_trait>(
         &'a self,
         task_id: &'a TaskId,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Task>>> + Send + 'async_trait>>
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Option<Task>>> + Send + 'async_trait>,
+    >
     where
         'a: 'async_trait,
         Self: 'async_trait;
@@ -76,7 +78,9 @@ impl TaskStore for StorageBackendTaskStore {
     fn get_task<'a, 'async_trait>(
         &'a self,
         task_id: &'a TaskId,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Task>>> + Send + 'async_trait>>
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Option<Task>>> + Send + 'async_trait>,
+    >
     where
         'a: 'async_trait,
         Self: 'async_trait,
@@ -144,7 +148,11 @@ impl StorageBackendTaskStore {
 
     async fn has_task_impl(&self, task_id: &TaskId) -> Result<bool> {
         let message_id = Self::task_id_to_message_id(task_id);
-        let exists = self.backend.get_metadata(&message_id, "task").await?.is_some();
+        let exists = self
+            .backend
+            .get_metadata(&message_id, "task")
+            .await?
+            .is_some();
         Ok(exists)
     }
 }
@@ -152,7 +160,9 @@ impl StorageBackendTaskStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{ComputationType, FinalityStatus, ResourceRequirements, TaskStatus, TaskType};
+    use crate::types::{
+        ComputationType, FinalityStatus, ResourceRequirements, TaskStatus, TaskType,
+    };
     use adic_economics::types::AdicAmount;
     use adic_storage::MemoryBackend;
     use adic_types::PublicKey;

@@ -54,10 +54,7 @@ pub enum DKGMessage {
     },
 
     /// Send share to specific participant
-    Share {
-        epoch_id: u64,
-        share: DKGShare,
-    },
+    Share { epoch_id: u64, share: DKGShare },
 
     /// Notify that DKG ceremony completed successfully
     Complete {
@@ -134,11 +131,7 @@ impl DKGProtocol {
 
         ceremonies.insert(epoch_id, CeremonyState::new(epoch_id, committee_size));
 
-        info!(
-            epoch_id,
-            committee_size,
-            "📝 Registered new DKG ceremony"
-        );
+        info!(epoch_id, committee_size, "📝 Registered new DKG ceremony");
     }
 
     /// Handle incoming DKG message
@@ -148,32 +141,37 @@ impl DKGProtocol {
         from_peer: PeerId,
     ) -> Option<DKGMessage> {
         match message {
-            DKGMessage::Commitment { epoch_id, commitment } => {
-                self.handle_commitment(epoch_id, commitment, from_peer).await;
+            DKGMessage::Commitment {
+                epoch_id,
+                commitment,
+            } => {
+                self.handle_commitment(epoch_id, commitment, from_peer)
+                    .await;
                 None
             }
             DKGMessage::Share { epoch_id, share } => {
                 self.handle_share(epoch_id, share, from_peer).await;
                 None
             }
-            DKGMessage::Complete { epoch_id, participant_id } => {
-                self.handle_complete(epoch_id, participant_id, from_peer).await;
+            DKGMessage::Complete {
+                epoch_id,
+                participant_id,
+            } => {
+                self.handle_complete(epoch_id, participant_id, from_peer)
+                    .await;
                 None
             }
         }
     }
 
     /// Handle commitment message
-    async fn handle_commitment(
-        &self,
-        epoch_id: u64,
-        commitment: DKGCommitment,
-        from_peer: PeerId,
-    ) {
+    async fn handle_commitment(&self, epoch_id: u64, commitment: DKGCommitment, from_peer: PeerId) {
         let mut ceremonies = self.ceremonies.write().await;
 
         if let Some(ceremony) = ceremonies.get_mut(&epoch_id) {
-            ceremony.received_commitments.insert(commitment.participant_id);
+            ceremony
+                .received_commitments
+                .insert(commitment.participant_id);
 
             debug!(
                 epoch_id,
@@ -200,12 +198,7 @@ impl DKGProtocol {
     }
 
     /// Handle share message
-    async fn handle_share(
-        &self,
-        epoch_id: u64,
-        share: DKGShare,
-        from_peer: PeerId,
-    ) {
+    async fn handle_share(&self, epoch_id: u64, share: DKGShare, from_peer: PeerId) {
         let mut ceremonies = self.ceremonies.write().await;
 
         if let Some(ceremony) = ceremonies.get_mut(&epoch_id) {
@@ -237,12 +230,7 @@ impl DKGProtocol {
     }
 
     /// Handle completion message
-    async fn handle_complete(
-        &self,
-        epoch_id: u64,
-        participant_id: usize,
-        from_peer: PeerId,
-    ) {
+    async fn handle_complete(&self, epoch_id: u64, participant_id: usize, from_peer: PeerId) {
         let mut ceremonies = self.ceremonies.write().await;
 
         if let Some(ceremony) = ceremonies.get_mut(&epoch_id) {
@@ -303,12 +291,10 @@ impl DKGProtocol {
 
         let before_count = ceremonies.len();
         ceremonies.retain(|epoch_id, ceremony| {
-            let keep = now.duration_since(ceremony.started_at) < timeout || !ceremony.is_ceremony_complete();
+            let keep = now.duration_since(ceremony.started_at) < timeout
+                || !ceremony.is_ceremony_complete();
             if !keep {
-                debug!(
-                    epoch_id = epoch_id,
-                    "🗑️ Cleaned up DKG ceremony"
-                );
+                debug!(epoch_id = epoch_id, "🗑️ Cleaned up DKG ceremony");
             }
             keep
         });

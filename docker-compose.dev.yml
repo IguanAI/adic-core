@@ -19,8 +19,8 @@ services:
       - "9001:9001"  # QUIC
     environment:
       # Network configuration
-      - NETWORK=devnet
-      - NODE_NAME=dev-node-1
+      - NETWORK=testnet
+      - NODE_NAME=test-node-1
       - NODE_MODE=validator
 
       # Network ports
@@ -33,7 +33,8 @@ services:
       - DATA_DIR=/app/data
 
       # Bootstrap configuration
-      - BOOTSTRAP_PEERS=
+      - BOOTSTRAP_PEERS=/ip4/172.232.181.239/udp/9001/quic-v1/p2p/12D3KooWMcQ15hTcqLbYTjZXv3MsAVdeLzNGGxegWhc4X4rwxuZ7
+      - DNS_SEEDS=_seeds.adicl1.com
 
       # Logging
       - LOG_LEVEL=debug
@@ -43,9 +44,10 @@ services:
 
       # Metrics
       - METRICS_ENABLED=true
+    command: ["start", "--network", "testnet"]
     volumes:
       - adic-node-1-data:/app/data
-      - ./config:/app/config:ro
+      - adic-node-1-config:/app/config:ro
     networks:
       - adic-dev
     healthcheck:
@@ -199,6 +201,8 @@ networks:
 volumes:
   adic-node-1-data:
     driver: local
+  adic-node-1-config:
+    external: true
   adic-node-2-data:
     driver: local
   postgres-data:

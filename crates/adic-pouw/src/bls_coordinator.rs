@@ -41,7 +41,7 @@ impl Default for BLSCoordinatorConfig {
     fn default() -> Self {
         Self {
             collection_timeout: Duration::from_secs(60),
-            threshold: 10,      // 2/3 of 15 default committee size
+            threshold: 10, // 2/3 of 15 default committee size
             total_members: 15,
         }
     }
@@ -53,12 +53,7 @@ pub struct SigningRequestId(pub String);
 
 impl SigningRequestId {
     pub fn new(prefix: &str, epoch: u64, data_hash: &[u8]) -> Self {
-        let id = format!(
-            "{}-{}-{}",
-            prefix,
-            epoch,
-            hex::encode(&data_hash[..8])
-        );
+        let id = format!("{}-{}-{}", prefix, epoch, hex::encode(&data_hash[..8]));
         Self(id)
     }
 }
@@ -163,14 +158,17 @@ impl BLSCoordinator {
         dst: &[u8],
     ) -> Result<BLSSignatureShare> {
         // Get secret key share from DKG manager
-        let dkg_manager = self.dkg_manager.as_ref().ok_or_else(|| {
-            PoUWError::Other("DKG manager not configured".to_string())
-        })?;
+        let dkg_manager = self
+            .dkg_manager
+            .as_ref()
+            .ok_or_else(|| PoUWError::Other("DKG manager not configured".to_string()))?;
 
         let secret_share = dkg_manager.get_secret_share(epoch_id).await?;
 
         // Sign with the BLS threshold signer using our secret share
-        let signature_share = self.signer.sign_share(&secret_share, participant_id, message, dst)
+        let signature_share = self
+            .signer
+            .sign_share(&secret_share, participant_id, message, dst)
             .map_err(|e| PoUWError::BLSError(e))?;
 
         Ok(signature_share)
@@ -326,10 +324,7 @@ impl BLSCoordinator {
     }
 
     /// Get current status of signing request
-    pub async fn get_status(
-        &self,
-        request_id: &SigningRequestId,
-    ) -> Result<SigningStatus> {
+    pub async fn get_status(&self, request_id: &SigningRequestId) -> Result<SigningStatus> {
         let sessions = self.sessions.read().await;
 
         let session = sessions
@@ -337,7 +332,9 @@ impl BLSCoordinator {
             .ok_or_else(|| PoUWError::SigningRequestNotFound(request_id.0.clone()))?;
 
         let elapsed = session.created_at.elapsed();
-        let remaining = session.request.deadline
+        let remaining = session
+            .request
+            .deadline
             .checked_duration_since(Instant::now())
             .unwrap_or(Duration::ZERO);
 
@@ -416,9 +413,9 @@ impl BLSCoordinator {
         // Convert shares to threshold_crypto format and validate indices
         let mut tc_shares = Vec::new();
         for share in shares {
-            let tc_share = share.to_tc_signature_share().map_err(|e| {
-                PoUWError::BLSError(e)
-            })?;
+            let tc_share = share
+                .to_tc_signature_share()
+                .map_err(|e| PoUWError::BLSError(e))?;
             tc_shares.push((share.participant_id, tc_share));
         }
 
@@ -426,9 +423,10 @@ impl BLSCoordinator {
         let aggregated = pk_set
             .combine_signatures(tc_shares.iter().map(|(i, s)| (*i, s)))
             .map_err(|e| {
-                PoUWError::BLSError(adic_crypto::BLSError::ThresholdCryptoError(
-                    format!("Failed to aggregate signatures: {}", e),
-                ))
+                PoUWError::BLSError(adic_crypto::BLSError::ThresholdCryptoError(format!(
+                    "Failed to aggregate signatures: {}",
+                    e
+                )))
             })?;
 
         let signature = BLSSignature::from_tc_signature(&aggregated);

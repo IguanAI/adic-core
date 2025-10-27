@@ -1,4 +1,7 @@
-use crate::types::{AttestationProof, GrantSchedule, Milestone, MilestoneAttestation, TreasuryGrant, VerificationScheme};
+use crate::types::{
+    AttestationProof, GrantSchedule, Milestone, MilestoneAttestation, TreasuryGrant,
+    VerificationScheme,
+};
 use crate::{GovernanceError, Result};
 use adic_crypto::BLSSignature;
 use adic_economics::types::{AccountAddress, AdicAmount};
@@ -42,10 +45,7 @@ pub enum GrantStatus {
 
 impl TreasuryExecutor {
     /// Create new treasury executor
-    pub fn new(
-        balance_mgr: Arc<BalanceManager>,
-        treasury_address: AccountAddress,
-    ) -> Self {
+    pub fn new(balance_mgr: Arc<BalanceManager>, treasury_address: AccountAddress) -> Self {
         Self {
             balance_mgr,
             treasury_address,
@@ -61,11 +61,7 @@ impl TreasuryExecutor {
     }
 
     /// Execute an approved treasury grant
-    pub async fn execute_grant(
-        &self,
-        grant: TreasuryGrant,
-        current_epoch: u64,
-    ) -> Result<()> {
+    pub async fn execute_grant(&self, grant: TreasuryGrant, current_epoch: u64) -> Result<()> {
         let grant_id = grant.proposal_id;
         let recipient = grant.recipient;
         let total_amount = grant.total_amount;
@@ -80,7 +76,8 @@ impl TreasuryExecutor {
                 "streamed"
             }
             GrantSchedule::Milestone { .. } => {
-                self.initialize_milestone_grant(grant, current_epoch).await?;
+                self.initialize_milestone_grant(grant, current_epoch)
+                    .await?;
                 "milestone"
             }
         };
@@ -287,8 +284,7 @@ impl TreasuryExecutor {
         if current_epoch > milestone.deadline_epoch {
             warn!(
                 grant_id = hex::encode(&grant_id[..8]),
-                milestone_id,
-                "Milestone deadline passed"
+                milestone_id, "Milestone deadline passed"
             );
             state.status = GrantStatus::Paused;
             return Err(GovernanceError::MilestoneVerificationFailed {
@@ -298,7 +294,8 @@ impl TreasuryExecutor {
         }
 
         // Verify milestone completion with cryptographic proof
-        self.verify_milestone_attestation(milestone, &attestation, current_epoch).await?;
+        self.verify_milestone_attestation(milestone, &attestation, current_epoch)
+            .await?;
 
         // Store milestone data before mutable borrow
         let milestone_amount = milestone.amount;
@@ -310,7 +307,11 @@ impl TreasuryExecutor {
 
         // Update next milestone
         if let GrantSchedule::Milestone { milestones } = &state.grant.schedule {
-            let next_index = milestones.iter().position(|m| m.id == milestone_id).unwrap() + 1;
+            let next_index = milestones
+                .iter()
+                .position(|m| m.id == milestone_id)
+                .unwrap()
+                + 1;
             state.next_milestone_id = milestones.get(next_index).map(|m| m.id);
 
             if state.next_milestone_id.is_none() {
@@ -344,8 +345,7 @@ impl TreasuryExecutor {
 
         warn!(
             grant_id = hex::encode(&grant_id[..8]),
-            reason,
-            "⏸️ Grant paused"
+            reason, "⏸️ Grant paused"
         );
 
         Ok(())
@@ -422,22 +422,21 @@ impl TreasuryExecutor {
             .map_err(|e| GovernanceError::TreasuryError(e.to_string()))?;
 
         let previous_disbursed = state.disbursed_amount;
-        state.disbursed_amount = state
-            .disbursed_amount
-            .checked_add(amount)
-            .ok_or_else(|| {
-                GovernanceError::TreasuryError("Disbursed amount overflow".to_string())
-            })?;
+        state.disbursed_amount = state.disbursed_amount.checked_add(amount).ok_or_else(|| {
+            GovernanceError::TreasuryError("Disbursed amount overflow".to_string())
+        })?;
         state.last_disbursement_epoch = Some(current_epoch);
 
         // Calculate progress percentage
-        let progress_pct = (state.disbursed_amount.to_adic() / state.grant.total_amount.to_adic()) * 100.0;
+        let progress_pct =
+            (state.disbursed_amount.to_adic() / state.grant.total_amount.to_adic()) * 100.0;
 
         info!(
             grant_id = hex::encode(&grant_id[..8]),
             previous_disbursed_adic = previous_disbursed.to_adic(),
             new_disbursed_adic = state.disbursed_amount.to_adic(),
-            remaining_adic = (state.grant.total_amount.to_adic() - state.disbursed_amount.to_adic()),
+            remaining_adic =
+                (state.grant.total_amount.to_adic() - state.disbursed_amount.to_adic()),
             progress_pct = format!("{:.1}%", progress_pct),
             "📊 Grant progress updated"
         );
@@ -489,7 +488,13 @@ impl TreasuryExecutor {
                     evidence_cid,
                     service_signature,
                 },
-            ) => self.verify_automated_check_proof(milestone, *passed, evidence_cid, service_signature, criteria),
+            ) => self.verify_automated_check_proof(
+                milestone,
+                *passed,
+                evidence_cid,
+                service_signature,
+                criteria,
+            ),
             (
                 VerificationScheme::OracleVerification { oracle_id },
                 AttestationProof::OracleAttestation {
@@ -507,7 +512,10 @@ impl TreasuryExecutor {
                 oracle_data.as_deref(),
             ),
             (
-                VerificationScheme::PoUWTaskVerification { task_id, min_quality },
+                VerificationScheme::PoUWTaskVerification {
+                    task_id,
+                    min_quality,
+                },
                 AttestationProof::PoUWTaskCompletion {
                     task_id: proof_task_id,
                     completed,
@@ -531,7 +539,6 @@ impl TreasuryExecutor {
             }),
         }
     }
-
 
     /// Verify quorum signature with real BLS threshold verification
     async fn verify_quorum_signature(
@@ -564,16 +571,19 @@ impl TreasuryExecutor {
                 .await
                 .map_err(|e| GovernanceError::MilestoneVerificationFailed {
                     milestone_id: milestone.id,
-                    reason: format!("Failed to get PublicKeySet for epoch {}: {}", current_epoch, e),
+                    reason: format!(
+                        "Failed to get PublicKeySet for epoch {}: {}",
+                        current_epoch, e
+                    ),
                 })?;
 
             // Convert BLSSignature to threshold_crypto format
-            let sig_tc = signature
-                .to_tc_signature()
-                .map_err(|e| GovernanceError::MilestoneVerificationFailed {
+            let sig_tc = signature.to_tc_signature().map_err(|e| {
+                GovernanceError::MilestoneVerificationFailed {
                     milestone_id: milestone.id,
                     reason: format!("Failed to convert signature: {}", e),
-                })?;
+                }
+            })?;
 
             // Construct domain-separated message
             const DST_MILESTONE_ATTESTATION: &[u8] = b"ADIC-GOV-MILESTONE-v1";
@@ -582,7 +592,9 @@ impl TreasuryExecutor {
             prefixed_message.extend_from_slice(signed_message);
 
             // Verify signature
-            let is_valid = public_key_set.public_key().verify(&sig_tc, &prefixed_message);
+            let is_valid = public_key_set
+                .public_key()
+                .verify(&sig_tc, &prefixed_message);
 
             if !is_valid {
                 return Err(GovernanceError::MilestoneVerificationFailed {

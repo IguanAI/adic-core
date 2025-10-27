@@ -1,8 +1,5 @@
 use crate::error::{PoUWError, Result};
-use crate::types::{
-    Dispute, DisputeEvidence, DisputeStatus, Hash, TaskId,
-    WorkResult,
-};
+use crate::types::{Dispute, DisputeEvidence, DisputeStatus, Hash, TaskId, WorkResult};
 use adic_challenges::{ChallengeConfig, ChallengeWindow};
 use adic_consensus::ReputationTracker;
 use adic_economics::types::AdicAmount;
@@ -44,7 +41,7 @@ impl Default for DisputeConfig {
     fn default() -> Self {
         Self {
             min_challenger_stake: AdicAmount::from_adic(10.0),
-            challenge_period_epochs: 24,     // ~6 hours if epochs are ~15min
+            challenge_period_epochs: 24, // ~6 hours if epochs are ~15min
             min_arbitrator_reputation: 500.0,
             arbitration_committee_size: 7,
             arbitration_threshold: 0.67,     // 2/3 majority
@@ -68,16 +65,13 @@ pub struct ArbitrationDecision {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DisputeOutcome {
-    ChallengeAccepted,  // Challenger wins, worker slashed
-    ChallengeRejected,  // Worker wins, challenger loses stake
-    Inconclusive,       // No clear winner, both get stakes back
+    ChallengeAccepted, // Challenger wins, worker slashed
+    ChallengeRejected, // Worker wins, challenger loses stake
+    Inconclusive,      // No clear winner, both get stakes back
 }
 
 impl DisputeManager {
-    pub fn new(
-        reputation_tracker: Arc<ReputationTracker>,
-        config: DisputeConfig,
-    ) -> Self {
+    pub fn new(reputation_tracker: Arc<ReputationTracker>, config: DisputeConfig) -> Self {
         Self {
             reputation_tracker,
             config,
@@ -139,10 +133,11 @@ impl DisputeManager {
 
         // Check if challenge period is active
         let window_id = self.generate_window_id(task_id, result_id);
-        if !self.is_challenge_period_active(&window_id, current_epoch).await? {
-            return Err(PoUWError::Other(
-                "Challenge period has expired".to_string(),
-            ));
+        if !self
+            .is_challenge_period_active(&window_id, current_epoch)
+            .await?
+        {
+            return Err(PoUWError::Other("Challenge period has expired".to_string()));
         }
 
         // Generate dispute ID
@@ -304,9 +299,7 @@ impl DisputeManager {
             }
             DisputeOutcome::Inconclusive => {
                 // No reputation changes for inconclusive disputes
-                info!(
-                    "⚖️ Inconclusive dispute - no reputation changes applied"
-                );
+                info!("⚖️ Inconclusive dispute - no reputation changes applied");
             }
         }
 
@@ -356,9 +349,8 @@ impl DisputeManager {
                 actual_metrics,
             } => {
                 // Verify significant discrepancy in resource usage
-                let cpu_diff = (claimed_metrics.cpu_time_ms as i64
-                    - actual_metrics.cpu_time_ms as i64)
-                    .abs();
+                let cpu_diff =
+                    (claimed_metrics.cpu_time_ms as i64 - actual_metrics.cpu_time_ms as i64).abs();
                 let memory_diff = (claimed_metrics.memory_used_mb as i64
                     - actual_metrics.memory_used_mb as i64)
                     .abs();
@@ -433,7 +425,12 @@ impl DisputeManager {
     }
 
     /// Generate deterministic dispute ID
-    fn generate_dispute_id(&self, task_id: &TaskId, result_id: &Hash, challenger: &PublicKey) -> Hash {
+    fn generate_dispute_id(
+        &self,
+        task_id: &TaskId,
+        result_id: &Hash,
+        challenger: &PublicKey,
+    ) -> Hash {
         let mut data = Vec::new();
         data.extend_from_slice(task_id);
         data.extend_from_slice(result_id);
@@ -540,10 +537,7 @@ mod tests {
     #[tokio::test]
     async fn test_challenge_submission() {
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let dispute_mgr = DisputeManager::new(
-            rep_tracker,
-            DisputeConfig::default(),
-        );
+        let dispute_mgr = DisputeManager::new(rep_tracker, DisputeConfig::default());
 
         let task_id = [1u8; 32];
         let result_id = [2u8; 32];
@@ -551,7 +545,10 @@ mod tests {
         let challenger = PublicKey::from_bytes([10u8; 32]);
 
         // Open challenge window
-        dispute_mgr.open_challenge_window(&task_id, &result_id, 10).await.unwrap();
+        dispute_mgr
+            .open_challenge_window(&task_id, &result_id, 10)
+            .await
+            .unwrap();
 
         // Submit challenge
         let evidence = DisputeEvidence::ReExecutionProof {
@@ -582,17 +579,17 @@ mod tests {
     #[tokio::test]
     async fn test_insufficient_stake_rejection() {
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let dispute_mgr = DisputeManager::new(
-            rep_tracker,
-            DisputeConfig::default(),
-        );
+        let dispute_mgr = DisputeManager::new(rep_tracker, DisputeConfig::default());
 
         let task_id = [3u8; 32];
         let result_id = [4u8; 32];
         let worker = PublicKey::from_bytes([4u8; 32]);
         let challenger = PublicKey::from_bytes([11u8; 32]);
 
-        dispute_mgr.open_challenge_window(&task_id, &result_id, 10).await.unwrap();
+        dispute_mgr
+            .open_challenge_window(&task_id, &result_id, 10)
+            .await
+            .unwrap();
 
         let evidence = DisputeEvidence::InputOutputMismatch {
             expected_output: "expected".to_string(),
@@ -629,7 +626,10 @@ mod tests {
         let worker = PublicKey::from_bytes([5u8; 32]);
         let challenger = PublicKey::from_bytes([12u8; 32]);
 
-        dispute_mgr.open_challenge_window(&task_id, &result_id, 10).await.unwrap();
+        dispute_mgr
+            .open_challenge_window(&task_id, &result_id, 10)
+            .await
+            .unwrap();
 
         let evidence = DisputeEvidence::ReExecutionProof {
             different_output_cid: "QmNew456".to_string(),
@@ -674,14 +674,20 @@ mod tests {
             different_output_cid: "QmDifferent456".to_string(),
             execution_trace: vec![[1u8; 32], [2u8; 32]],
         };
-        assert!(dispute_mgr.verify_evidence(&evidence1, &original_result).await.unwrap());
+        assert!(dispute_mgr
+            .verify_evidence(&evidence1, &original_result)
+            .await
+            .unwrap());
 
         // Test re-execution proof with same output (invalid)
         let evidence2 = DisputeEvidence::ReExecutionProof {
             different_output_cid: "QmOriginal123".to_string(),
             execution_trace: vec![[1u8; 32]],
         };
-        assert!(!dispute_mgr.verify_evidence(&evidence2, &original_result).await.unwrap());
+        assert!(!dispute_mgr
+            .verify_evidence(&evidence2, &original_result)
+            .await
+            .unwrap());
 
         // Test resource usage fraud
         let evidence3 = DisputeEvidence::ResourceUsageFraud {
@@ -694,7 +700,7 @@ mod tests {
                 end_time: Utc::now(),
             },
             actual_metrics: ExecutionMetrics {
-                cpu_time_ms: 100,  // 10x difference = fraud
+                cpu_time_ms: 100, // 10x difference = fraud
                 memory_used_mb: 128,
                 storage_used_mb: 64,
                 network_used_kb: 512,
@@ -702,7 +708,10 @@ mod tests {
                 end_time: Utc::now(),
             },
         };
-        assert!(dispute_mgr.verify_evidence(&evidence3, &original_result).await.unwrap());
+        assert!(dispute_mgr
+            .verify_evidence(&evidence3, &original_result)
+            .await
+            .unwrap());
     }
 
     #[tokio::test]
@@ -718,16 +727,16 @@ mod tests {
         let reward = dispute_mgr.calculate_challenger_reward(slashed);
 
         // Should be 30% of slashed amount
-        assert_eq!(reward.to_base_units(), (slashed.to_base_units() as f64 * 0.3) as u64);
+        assert_eq!(
+            reward.to_base_units(),
+            (slashed.to_base_units() as f64 * 0.3) as u64
+        );
     }
 
     #[tokio::test]
     async fn test_dispute_stats() {
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let dispute_mgr = DisputeManager::new(
-            rep_tracker,
-            DisputeConfig::default(),
-        );
+        let dispute_mgr = DisputeManager::new(rep_tracker, DisputeConfig::default());
 
         // Submit multiple disputes
         for i in 0..3 {
@@ -736,7 +745,10 @@ mod tests {
             let worker = PublicKey::from_bytes([i + 15; 32]);
             let challenger = PublicKey::from_bytes([i + 20; 32]);
 
-            dispute_mgr.open_challenge_window(&task_id, &result_id, 10).await.unwrap();
+            dispute_mgr
+                .open_challenge_window(&task_id, &result_id, 10)
+                .await
+                .unwrap();
 
             let evidence = DisputeEvidence::InputOutputMismatch {
                 expected_output: format!("expected{}", i),

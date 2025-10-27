@@ -7,9 +7,7 @@
 //! - Deposits are refunded on finality
 
 use crate::error::{Result, StorageMarketError};
-use crate::types::{
-    FinalityStatus, Hash, ProviderAcceptance, StorageDealIntent,
-};
+use crate::types::{FinalityStatus, Hash, ProviderAcceptance, StorageDealIntent};
 use adic_consensus::ReputationTracker;
 use adic_economics::types::{AccountAddress, AdicAmount};
 use adic_economics::BalanceManager;
@@ -76,10 +74,7 @@ impl IntentManager {
     }
 
     /// Publish a new storage intent
-    pub async fn publish_intent(
-        &self,
-        intent: StorageDealIntent,
-    ) -> Result<Hash> {
+    pub async fn publish_intent(&self, intent: StorageDealIntent) -> Result<Hash> {
         // Validate client reputation
         let client_pubkey = adic_types::PublicKey::from_bytes(*intent.client.as_bytes());
         let client_rep = self.reputation_tracker.get_reputation(&client_pubkey).await;
@@ -184,10 +179,7 @@ impl IntentManager {
     }
 
     /// Submit provider acceptance for a finalized intent
-    pub async fn submit_acceptance(
-        &self,
-        mut acceptance: ProviderAcceptance,
-    ) -> Result<Hash> {
+    pub async fn submit_acceptance(&self, mut acceptance: ProviderAcceptance) -> Result<Hash> {
         // Verify intent exists and is finalized
         let intents = self.intents.read().await;
         let intent = intents
@@ -439,9 +431,9 @@ pub struct IntentStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::SettlementRail;
     use adic_economics::storage::MemoryStorage;
     use adic_types::PublicKey;
-    use crate::types::SettlementRail;
 
     async fn setup() -> IntentManager {
         let storage = Arc::new(MemoryStorage::new());
@@ -730,7 +722,10 @@ mod tests {
             .unwrap();
 
         // Get acceptances
-        let acceptances = manager.get_acceptances_for_intent(&intent_id).await.unwrap();
+        let acceptances = manager
+            .get_acceptances_for_intent(&intent_id)
+            .await
+            .unwrap();
         assert_eq!(acceptances.len(), 2);
     }
 

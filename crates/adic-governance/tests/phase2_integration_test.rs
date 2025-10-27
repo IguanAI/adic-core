@@ -76,8 +76,8 @@ async fn test_canonical_json_key_ordering_invariance() {
 async fn test_overlap_penalties_in_governance_lifecycle() {
     // Test overlap penalties integrate properly with full governance lifecycle
     let overlap_tracker = Arc::new(OverlapPenaltyTracker::new(2.0, 0.9, 20));
-    let voting_engine = VotingEngine::new(100_000.0, 0.1)
-        .with_overlap_tracker(overlap_tracker.clone());
+    let voting_engine =
+        VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
 
     let proposal_id = [1u8; 32];
 
@@ -100,9 +100,24 @@ async fn test_overlap_penalties_in_governance_lifecycle() {
 
     // Now vote on current proposal
     let votes = vec![
-        GovernanceVote::new(proposal_id, ring_voters[0], 100.0, adic_governance::Ballot::Yes),
-        GovernanceVote::new(proposal_id, ring_voters[1], 100.0, adic_governance::Ballot::Yes),
-        GovernanceVote::new(proposal_id, ring_voters[2], 100.0, adic_governance::Ballot::Yes),
+        GovernanceVote::new(
+            proposal_id,
+            ring_voters[0],
+            100.0,
+            adic_governance::Ballot::Yes,
+        ),
+        GovernanceVote::new(
+            proposal_id,
+            ring_voters[1],
+            100.0,
+            adic_governance::Ballot::Yes,
+        ),
+        GovernanceVote::new(
+            proposal_id,
+            ring_voters[2],
+            100.0,
+            adic_governance::Ballot::Yes,
+        ),
         GovernanceVote::new(proposal_id, independent, 100.0, adic_governance::Ballot::No),
     ];
 
@@ -138,16 +153,12 @@ async fn test_ring_detection_integration() {
 
     // Ring votes together on 15 proposals
     for i in 0..15 {
-        tracker
-            .record_votes([i as u8; 32], &ring_members)
-            .await;
+        tracker.record_votes([i as u8; 32], &ring_members).await;
     }
 
     // Independent votes alone on different proposals
     for i in 15..30 {
-        tracker
-            .record_votes([i as u8; 32], &[independent])
-            .await;
+        tracker.record_votes([i as u8; 32], &[independent]).await;
     }
 
     // Detect rings with lower overlap threshold
@@ -170,16 +181,19 @@ async fn test_ring_detection_integration() {
         }
     }
 
-    assert!(found_ring, "Should find a ring containing the coordinated voters");
+    assert!(
+        found_ring,
+        "Should find a ring containing the coordinated voters"
+    );
 }
 
 #[tokio::test]
 async fn test_canonical_json_with_nested_governance_structures() {
     // Test canonical JSON handles complex nested governance structures
+    use adic_economics::types::AdicAmount;
     use adic_governance::{
         AxisAction, AxisCatalogChange, MigrationPlan, ProposalStatus, TreasuryGrant,
     };
-    use adic_economics::types::AdicAmount;
 
     let proposer = PublicKey::from_bytes([5; 32]);
     let recipient = PublicKey::from_bytes([6; 32]);
@@ -241,7 +255,8 @@ async fn test_canonical_json_with_nested_governance_structures() {
 async fn test_end_to_end_governance_flow_with_phase2_features() {
     // Complete governance flow using all Phase 2 features
     let overlap_tracker = Arc::new(OverlapPenaltyTracker::new(2.0, 0.9, 20));
-    let voting_engine = VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
+    let voting_engine =
+        VotingEngine::new(100_000.0, 0.1).with_overlap_tracker(overlap_tracker.clone());
 
     // Step 1: Create proposal with canonical ID
     let proposer = PublicKey::from_bytes([1; 32]);
@@ -249,10 +264,12 @@ async fn test_end_to_end_governance_flow_with_phase2_features() {
     let new_values = serde_json::json!({"parameter_alpha": 42});
     let timestamp = Utc::now();
 
-    let proposal_id = GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
+    let proposal_id =
+        GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
 
     // Verify ID is deterministic
-    let proposal_id_2 = GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
+    let proposal_id_2 =
+        GovernanceProposal::compute_id(&proposer, &param_keys, &new_values, timestamp);
     assert_eq!(proposal_id, proposal_id_2);
 
     // Step 2: Create voting ring history
@@ -270,9 +287,24 @@ async fn test_end_to_end_governance_flow_with_phase2_features() {
 
     // Step 3: Cast votes
     let votes = vec![
-        GovernanceVote::new(proposal_id, ring_voters[0], 100.0, adic_governance::Ballot::Yes),
-        GovernanceVote::new(proposal_id, ring_voters[1], 100.0, adic_governance::Ballot::Yes),
-        GovernanceVote::new(proposal_id, ring_voters[2], 50.0, adic_governance::Ballot::No),
+        GovernanceVote::new(
+            proposal_id,
+            ring_voters[0],
+            100.0,
+            adic_governance::Ballot::Yes,
+        ),
+        GovernanceVote::new(
+            proposal_id,
+            ring_voters[1],
+            100.0,
+            adic_governance::Ballot::Yes,
+        ),
+        GovernanceVote::new(
+            proposal_id,
+            ring_voters[2],
+            50.0,
+            adic_governance::Ballot::No,
+        ),
         GovernanceVote::new(
             proposal_id,
             PublicKey::from_bytes([99; 32]),
@@ -291,13 +323,19 @@ async fn test_end_to_end_governance_flow_with_phase2_features() {
     // Original yes: 200, no: 50
     // With penalties: yes should be < 200
     assert!(stats.yes < 200.0, "Ring yes votes should be penalized");
-    assert!(stats.yes > 75.0, "But not reduced to just independent voter");
+    assert!(
+        stats.yes > 75.0,
+        "But not reduced to just independent voter"
+    );
 
     // Step 5: Check quorum (10% of 100,000 max = 10,000 required credits)
     // We have ~275 credits, so this should fail
     let total_eligible = voting_engine.compute_voting_credits(100_000.0) * 100.0; // Assume 100 voters
     let quorum_check = voting_engine.check_quorum(&stats, total_eligible);
-    assert!(quorum_check.is_err(), "Should fail quorum with small participation");
+    assert!(
+        quorum_check.is_err(),
+        "Should fail quorum with small participation"
+    );
 
     // Step 6: Verify threshold logic
     let result = voting_engine.determine_result(&stats, 0.5).unwrap();
@@ -321,7 +359,10 @@ async fn test_canonical_json_null_handling() {
     let json = to_canonical_json(&vote).unwrap();
 
     // Should not contain explicit null fields
-    assert!(!json.contains("null"), "Canonical JSON should not contain 'null'");
+    assert!(
+        !json.contains("null"),
+        "Canonical JSON should not contain 'null'"
+    );
 
     // Should be valid JSON
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -362,7 +403,10 @@ async fn test_overlap_penalty_decay_over_time() {
     // Now penalty should be much lighter (old co-votes decayed)
     let penalty3 = tracker.apply_penalty(&voters[0], 100.0).await;
 
-    assert!(penalty3 > penalty1, "Penalty should decrease as co-votes age out");
+    assert!(
+        penalty3 > penalty1,
+        "Penalty should decrease as co-votes age out"
+    );
 }
 
 #[test]
@@ -401,9 +445,13 @@ async fn test_voting_credits_validation_with_canonical_hash() {
     // Test valid credits
     let reputation: f64 = 10_000.0;
     let expected_credits = reputation.sqrt(); // 100.0
-    assert!(engine.validate_credits(expected_credits, reputation).is_ok());
+    assert!(engine
+        .validate_credits(expected_credits, reputation)
+        .is_ok());
 
     // Test invalid credits (should fail)
     let invalid_credits = 50.0; // Wrong value
-    assert!(engine.validate_credits(invalid_credits, reputation).is_err());
+    assert!(engine
+        .validate_credits(invalid_credits, reputation)
+        .is_err());
 }

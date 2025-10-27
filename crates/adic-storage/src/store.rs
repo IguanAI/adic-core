@@ -87,7 +87,11 @@ impl StorageEngine {
 
         // Store height metadata
         let height_bytes = height.to_le_bytes();
-        if let Err(e) = self.backend.put_metadata(&message.id, "height", &height_bytes).await {
+        if let Err(e) = self
+            .backend
+            .put_metadata(&message.id, "height", &height_bytes)
+            .await
+        {
             self.backend.rollback_transaction().await?;
             return Err(e);
         }
@@ -469,8 +473,8 @@ impl StorageEngine {
         let mut result = Vec::new();
 
         // Start with the given message
-        queue.push_back((message_id.clone(), 0));
-        visited.insert(message_id.clone());
+        queue.push_back((*message_id, 0));
+        visited.insert(*message_id);
 
         while let Some((current_id, current_depth)) = queue.pop_front() {
             if current_depth >= depth {
@@ -482,8 +486,8 @@ impl StorageEngine {
                 Ok(parents) => {
                     for parent_id in parents {
                         if !visited.contains(&parent_id) {
-                            visited.insert(parent_id.clone());
-                            queue.push_back((parent_id.clone(), current_depth + 1));
+                            visited.insert(parent_id);
+                            queue.push_back((parent_id, current_depth + 1));
 
                             // Fetch the actual message
                             if let Ok(Some(msg)) = self.get_message(&parent_id).await {
@@ -514,8 +518,8 @@ impl StorageEngine {
         let mut result = Vec::new();
 
         // Start with the given message
-        queue.push_back((message_id.clone(), 0));
-        visited.insert(message_id.clone());
+        queue.push_back((*message_id, 0));
+        visited.insert(*message_id);
 
         while let Some((current_id, current_depth)) = queue.pop_front() {
             if current_depth >= depth {
@@ -527,8 +531,8 @@ impl StorageEngine {
                 Ok(children) => {
                     for child_id in children {
                         if !visited.contains(&child_id) {
-                            visited.insert(child_id.clone());
-                            queue.push_back((child_id.clone(), current_depth + 1));
+                            visited.insert(child_id);
+                            queue.push_back((child_id, current_depth + 1));
 
                             // Fetch the actual message
                             if let Ok(Some(msg)) = self.get_message(&child_id).await {
@@ -650,8 +654,8 @@ impl StorageEngine {
             Some(bytes) => {
                 if bytes.len() == 8 {
                     let height = u64::from_le_bytes([
-                        bytes[0], bytes[1], bytes[2], bytes[3],
-                        bytes[4], bytes[5], bytes[6], bytes[7],
+                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6],
+                        bytes[7],
                     ]);
                     Ok(Some(height))
                 } else {
@@ -709,9 +713,9 @@ impl StorageEngine {
             .ok_or_else(|| StorageError::NotFound(format!("Message {} not found", message_id)))?;
 
         let mut proof_path = Vec::new();
-        let mut current_id = message_id.clone();
+        let mut current_id = *message_id;
         let mut visited = HashSet::new();
-        visited.insert(current_id.clone());
+        visited.insert(current_id);
 
         // Traverse up the DAG collecting hashes
         for _ in 0..20 {
@@ -731,13 +735,13 @@ impl StorageEngine {
                     let mut hash = [0u8; 32];
                     hash.copy_from_slice(parent_id.as_bytes());
                     proof_path.push(hash);
-                    visited.insert(parent_id.clone());
+                    visited.insert(*parent_id);
                 }
             }
 
             // Move to first parent for next iteration
             if let Some(next) = parents.first() {
-                current_id = next.clone();
+                current_id = *next;
             } else {
                 break;
             }
@@ -844,7 +848,7 @@ mod tests {
         engine.store_message(&genesis).await.unwrap();
 
         let msg1 = AdicMessage::new(
-            vec![genesis.id.clone()],
+            vec![genesis.id],
             AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(2, 3, 5))]),
             AdicMeta::new(Utc::now()),
             PublicKey::from_bytes([1; 32]),
@@ -853,7 +857,7 @@ mod tests {
         engine.store_message(&msg1).await.unwrap();
 
         let msg2 = AdicMessage::new(
-            vec![msg1.id.clone()],
+            vec![msg1.id],
             AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(3, 3, 5))]),
             AdicMeta::new(Utc::now()),
             PublicKey::from_bytes([2; 32]),
@@ -862,7 +866,7 @@ mod tests {
         engine.store_message(&msg2).await.unwrap();
 
         let msg3 = AdicMessage::new(
-            vec![msg2.id.clone()],
+            vec![msg2.id],
             AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(4, 3, 5))]),
             AdicMeta::new(Utc::now()),
             PublicKey::from_bytes([3; 32]),
@@ -871,7 +875,7 @@ mod tests {
         engine.store_message(&msg3).await.unwrap();
 
         let msg4 = AdicMessage::new(
-            vec![msg1.id.clone()],
+            vec![msg1.id],
             AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(5, 3, 5))]),
             AdicMeta::new(Utc::now()),
             PublicKey::from_bytes([4; 32]),
@@ -880,7 +884,10 @@ mod tests {
         engine.store_message(&msg4).await.unwrap();
 
         // Verify heights
-        assert_eq!(engine.get_message_height(&genesis.id).await.unwrap(), Some(0));
+        assert_eq!(
+            engine.get_message_height(&genesis.id).await.unwrap(),
+            Some(0)
+        );
         assert_eq!(engine.get_message_height(&msg1.id).await.unwrap(), Some(1));
         assert_eq!(engine.get_message_height(&msg2.id).await.unwrap(), Some(2));
         assert_eq!(engine.get_message_height(&msg3.id).await.unwrap(), Some(3));

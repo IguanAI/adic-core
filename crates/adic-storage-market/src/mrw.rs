@@ -60,12 +60,7 @@ impl StorageParentSelector {
         // - Age/depth of tips (β weight)
         let selected = self
             .mrw_engine
-            .select_parents(
-                &features,
-                &tip_ids,
-                &self.storage,
-                &self.consensus,
-            )
+            .select_parents(&features, &tip_ids, &self.storage, &self.consensus)
             .await
             .map_err(|e| StorageMarketError::Other(format!("MRW selection failed: {}", e)))?;
 

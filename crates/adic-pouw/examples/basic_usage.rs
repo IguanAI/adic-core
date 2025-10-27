@@ -1,3 +1,9 @@
+use adic_app_common::escrow::EscrowManager;
+use adic_consensus::ReputationTracker;
+use adic_crypto::Keypair;
+use adic_economics::storage::MemoryStorage;
+use adic_economics::types::{AccountAddress, AdicAmount};
+use adic_economics::BalanceManager;
 /// Basic usage example for ADIC PoUW Framework
 ///
 /// This example demonstrates:
@@ -7,14 +13,7 @@
 /// 4. Validation and reward distribution
 ///
 /// Run with: cargo run --example basic_usage
-
 use adic_pouw::*;
-use adic_app_common::escrow::EscrowManager;
-use adic_consensus::ReputationTracker;
-use adic_crypto::Keypair;
-use adic_economics::storage::MemoryStorage;
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
 use adic_quorum::QuorumSelector;
 use adic_types::PublicKey;
 use adic_vrf::VRFService;
@@ -35,7 +34,10 @@ async fn main() -> Result<()> {
     let escrow_mgr = Arc::new(EscrowManager::new(balance_mgr.clone()));
     let rep_tracker = Arc::new(ReputationTracker::new(0.9));
     let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker.clone()));
-    let quorum_selector = Arc::new(QuorumSelector::new(vrf_service.clone(), rep_tracker.clone()));
+    let quorum_selector = Arc::new(QuorumSelector::new(
+        vrf_service.clone(),
+        rep_tracker.clone(),
+    ));
 
     println!("   ✅ Foundation layer ready\n");
 
@@ -56,15 +58,10 @@ async fn main() -> Result<()> {
         WorkerSelectionConfig::default(),
     );
 
-    let reputation_mgr = PoUWReputationManager::new(
-        rep_tracker.clone(),
-        ReputationConfig::default(),
-    );
+    let reputation_mgr =
+        PoUWReputationManager::new(rep_tracker.clone(), ReputationConfig::default());
 
-    let reward_mgr = RewardManager::new(
-        escrow_mgr.clone(),
-        RewardConfig::default(),
-    );
+    let reward_mgr = RewardManager::new(escrow_mgr.clone(), RewardConfig::default());
 
     println!("   ✅ PoUW components ready\n");
 
@@ -79,14 +76,34 @@ async fn main() -> Result<()> {
     let worker3 = PublicKey::from_bytes([12u8; 32]);
 
     // Fund accounts
-    balance_mgr.credit(AccountAddress::from_public_key(&sponsor), AdicAmount::from_adic(10000.0))
-        .await.unwrap();
-    balance_mgr.credit(AccountAddress::from_public_key(&worker1), AdicAmount::from_adic(1000.0))
-        .await.unwrap();
-    balance_mgr.credit(AccountAddress::from_public_key(&worker2), AdicAmount::from_adic(1000.0))
-        .await.unwrap();
-    balance_mgr.credit(AccountAddress::from_public_key(&worker3), AdicAmount::from_adic(1000.0))
-        .await.unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&sponsor),
+            AdicAmount::from_adic(10000.0),
+        )
+        .await
+        .unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&worker1),
+            AdicAmount::from_adic(1000.0),
+        )
+        .await
+        .unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&worker2),
+            AdicAmount::from_adic(1000.0),
+        )
+        .await
+        .unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&worker3),
+            AdicAmount::from_adic(1000.0),
+        )
+        .await
+        .unwrap();
 
     // Set reputations
     rep_tracker.set_reputation(&sponsor, 500.0).await;
@@ -158,11 +175,17 @@ async fn main() -> Result<()> {
 
     println!("   ✅ Selected {} workers", assignments.len());
     for (i, assignment) in assignments.iter().enumerate() {
-        println!("   👷 Worker {}: {}", i + 1, hex::encode(&assignment.worker.as_bytes()[..8]));
+        println!(
+            "   👷 Worker {}: {}",
+            i + 1,
+            hex::encode(&assignment.worker.as_bytes()[..8])
+        );
     }
     println!();
 
-    task_manager.record_worker_assignments(&task_id, assignments.clone(), 15).await?;
+    task_manager
+        .record_worker_assignments(&task_id, assignments.clone(), 15)
+        .await?;
 
     // ============================================================================
     // STEP 7: Task Execution (simulated)
@@ -181,8 +204,14 @@ async fn main() -> Result<()> {
         if i == 0 {
             println!("   ✅ Execution complete (showing worker 1 results)");
             println!("   📤 Output CID: {}", result.output_cid);
-            println!("   ⏱️ Execution time: {} ms", result.execution_metrics.cpu_time_ms);
-            println!("   💾 Memory used: {} MB", result.execution_metrics.memory_used_mb);
+            println!(
+                "   ⏱️ Execution time: {} ms",
+                result.execution_metrics.cpu_time_ms
+            );
+            println!(
+                "   💾 Memory used: {} MB",
+                result.execution_metrics.memory_used_mb
+            );
             println!("   🔐 Proof type: {:?}", result.execution_proof.proof_type);
         }
     }
@@ -198,10 +227,7 @@ async fn main() -> Result<()> {
     // ============================================================================
     println!("🔍 Step 8: Quorum validation...");
 
-    let validator = ResultValidator::new(
-        quorum_selector.clone(),
-        ValidatorConfig::default(),
-    );
+    let validator = ResultValidator::new(quorum_selector.clone(), ValidatorConfig::default());
 
     let validation = validator
         .validate_result(&task_id, &work_result, 20)
@@ -213,7 +239,9 @@ async fn main() -> Result<()> {
     println!("   ✅ Votes for: {}", validation.votes_for);
     println!("   ❌ Votes against: {}\n", validation.votes_against);
 
-    task_manager.record_validation_report(validation.clone(), 20).await?;
+    task_manager
+        .record_validation_report(validation.clone(), 20)
+        .await?;
 
     // ============================================================================
     // STEP 9: Challenge Period
@@ -268,7 +296,10 @@ async fn main() -> Result<()> {
         )
         .await?;
 
-    println!("   ✅ Rewards distributed: {} payments", distributions.len());
+    println!(
+        "   ✅ Rewards distributed: {} payments",
+        distributions.len()
+    );
 
     let mut total_distributed = 0u64;
     for dist in &distributions {
@@ -281,7 +312,10 @@ async fn main() -> Result<()> {
         );
     }
 
-    println!("\n   📊 Total distributed: {} ADIC\n", total_distributed as f64 / 1_000_000.0);
+    println!(
+        "\n   📊 Total distributed: {} ADIC\n",
+        total_distributed as f64 / 1_000_000.0
+    );
 
     // ============================================================================
     // STEP 12: Task Status
@@ -305,9 +339,14 @@ async fn main() -> Result<()> {
 
     let reward_stats = reward_mgr.get_stats().await;
     println!("   💰 Reward Statistics:");
-    println!("      Tasks rewarded: {}", reward_stats.total_tasks_rewarded);
-    println!("      Total rewards: {} ADIC",
-             reward_stats.total_rewards_distributed.to_base_units() as f64 / 1_000_000.0);
+    println!(
+        "      Tasks rewarded: {}",
+        reward_stats.total_tasks_rewarded
+    );
+    println!(
+        "      Total rewards: {} ADIC",
+        reward_stats.total_rewards_distributed.to_base_units() as f64 / 1_000_000.0
+    );
 
     println!("\n🎉 PoUW Framework Example Complete!\n");
     println!("This example demonstrated:");

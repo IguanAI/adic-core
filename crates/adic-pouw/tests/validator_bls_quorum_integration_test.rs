@@ -8,9 +8,7 @@
 
 use adic_consensus::ReputationTracker;
 use adic_crypto::{BLSThresholdSigner, Keypair, ThresholdConfig};
-use adic_pouw::{
-    BLSCoordinator, BLSCoordinatorConfig, ResultValidator, ValidatorConfig,
-};
+use adic_pouw::{BLSCoordinator, BLSCoordinatorConfig, ResultValidator, ValidatorConfig};
 use adic_quorum::QuorumSelector;
 use adic_types::PublicKey;
 use adic_vrf::{VRFConfig, VRFService};
@@ -34,7 +32,10 @@ async fn test_validator_quorum_selection_integration() {
     let vrf_service = Arc::new(VRFService::new(vrf_config, rep_tracker.clone()));
 
     // Create quorum selector
-    let quorum_selector = Arc::new(QuorumSelector::new(vrf_service.clone(), rep_tracker.clone()));
+    let quorum_selector = Arc::new(QuorumSelector::new(
+        vrf_service.clone(),
+        rep_tracker.clone(),
+    ));
 
     // Create result validator with wired quorum selector
     let validator_config = ValidatorConfig {
@@ -52,11 +53,7 @@ async fn test_validator_quorum_selection_integration() {
 
     // This should successfully use QuorumSelector internally
     let result = validator
-        .validate_result(
-            &task_id,
-            &create_mock_work_result(&task_id),
-            current_epoch,
-        )
+        .validate_result(&task_id, &create_mock_work_result(&task_id), current_epoch)
         .await;
 
     // The validation may fail due to missing finality, but we're testing the wiring
@@ -64,7 +61,10 @@ async fn test_validator_quorum_selection_integration() {
     match result {
         Ok(report) => {
             println!("✅ Validation completed: {:?}", report.validation_result);
-            assert!(!report.validators.is_empty(), "Committee should be selected");
+            assert!(
+                !report.validators.is_empty(),
+                "Committee should be selected"
+            );
         }
         Err(e) => {
             println!("⚠️ Validation error (expected without full setup): {}", e);
@@ -81,8 +81,8 @@ async fn test_bls_coordinator_integration() {
     let threshold_config = ThresholdConfig::new(10, 7).expect("Valid threshold config");
 
     // Generate threshold keys
-    let (pub_key_set, _secret_keys) = adic_crypto::generate_threshold_keys(10, 7)
-        .expect("Valid key generation");
+    let (pub_key_set, _secret_keys) =
+        adic_crypto::generate_threshold_keys(10, 7).expect("Valid key generation");
 
     // Create BLS threshold signer
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
@@ -100,7 +100,10 @@ async fn test_bls_coordinator_integration() {
     coordinator.set_public_key_set(pub_key_set).await;
 
     // Verify coordinator has public key set
-    assert!(coordinator.has_public_key_set().await, "Coordinator should have PublicKeySet");
+    assert!(
+        coordinator.has_public_key_set().await,
+        "Coordinator should have PublicKeySet"
+    );
 
     println!("✅ BLSCoordinator successfully configured with PublicKeySet");
 }
@@ -123,12 +126,15 @@ async fn test_validator_with_bls_coordinator() {
     let vrf_service = Arc::new(VRFService::new(vrf_config, rep_tracker.clone()));
 
     // Quorum selector
-    let quorum_selector = Arc::new(QuorumSelector::new(vrf_service.clone(), rep_tracker.clone()));
+    let quorum_selector = Arc::new(QuorumSelector::new(
+        vrf_service.clone(),
+        rep_tracker.clone(),
+    ));
 
     // BLS infrastructure
     let threshold_config = ThresholdConfig::new(10, 7).expect("Valid threshold");
-    let (pub_key_set, _secret_keys) = adic_crypto::generate_threshold_keys(10, 7)
-        .expect("Valid key generation");
+    let (pub_key_set, _secret_keys) =
+        adic_crypto::generate_threshold_keys(10, 7).expect("Valid key generation");
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
 
     let coordinator_config = BLSCoordinatorConfig {
@@ -161,9 +167,18 @@ async fn test_validator_with_bls_coordinator() {
 
     match result {
         Ok(report) => {
-            println!("✅ Validation with BLS completed: {:?}", report.validation_result);
-            assert!(!report.validators.is_empty(), "Committee should be selected");
-            assert!(!report.threshold_bls_sig.is_empty(), "Should have threshold signature");
+            println!(
+                "✅ Validation with BLS completed: {:?}",
+                report.validation_result
+            );
+            assert!(
+                !report.validators.is_empty(),
+                "Committee should be selected"
+            );
+            assert!(
+                !report.threshold_bls_sig.is_empty(),
+                "Should have threshold signature"
+            );
         }
         Err(e) => {
             println!("⚠️ Validation error (expected without full setup): {}", e);

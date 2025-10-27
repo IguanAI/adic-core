@@ -226,7 +226,7 @@ pub struct SubmitProofRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MerkleProofData {
     pub chunk_index: u64,
-    pub chunk_data: String, // hex-encoded
+    pub chunk_data: String,          // hex-encoded
     pub sibling_hashes: Vec<String>, // hex-encoded
 }
 
@@ -610,7 +610,10 @@ async fn submit_acceptance(
     State(state): State<StorageMarketApiState>,
     Json(req): Json<SubmitAcceptanceRequest>,
 ) -> Result<Json<SubmitAcceptanceResponse>, ErrorResponse> {
-    info!("Submitting provider acceptance for intent {}", req.intent_id);
+    info!(
+        "Submitting provider acceptance for intent {}",
+        req.intent_id
+    );
 
     let coordinator = state
         .node
@@ -1104,25 +1107,22 @@ async fn submit_fraud_proof(
     let proof_id_bytes = hex::decode(&req.proof_id).map_err(|e| ErrorResponse {
         error: format!("Invalid proof_id hex: {}", e),
     })?;
-    let proof_id = adic_types::MessageId::from_bytes(
-        proof_id_bytes
-            .try_into()
-            .map_err(|_| ErrorResponse {
-                error: "proof_id must be 32 bytes".to_string(),
-            })?,
-    );
+    let proof_id = adic_types::MessageId::from_bytes(proof_id_bytes.try_into().map_err(|_| {
+        ErrorResponse {
+            error: "proof_id must be 32 bytes".to_string(),
+        }
+    })?);
 
     // Parse challenger address
     let challenger_bytes = hex::decode(&req.challenger).map_err(|e| ErrorResponse {
         error: format!("Invalid challenger hex: {}", e),
     })?;
-    let challenger = adic_types::PublicKey::from_bytes(
-        challenger_bytes
-            .try_into()
-            .map_err(|_| ErrorResponse {
+    let challenger =
+        adic_types::PublicKey::from_bytes(challenger_bytes.try_into().map_err(|_| {
+            ErrorResponse {
                 error: "challenger must be 32 bytes".to_string(),
-            })?,
-    );
+            }
+        })?);
 
     // Parse evidence data
     let evidence_data = hex::decode(&req.evidence_data).map_err(|e| ErrorResponse {
@@ -1228,13 +1228,12 @@ async fn get_fraud_proof(
     let fraud_proof_id_bytes = hex::decode(&id).map_err(|e| ErrorResponse {
         error: format!("Invalid fraud proof ID hex: {}", e),
     })?;
-    let fraud_proof_id = adic_types::MessageId::from_bytes(
-        fraud_proof_id_bytes
-            .try_into()
-            .map_err(|_| ErrorResponse {
+    let fraud_proof_id =
+        adic_types::MessageId::from_bytes(fraud_proof_id_bytes.try_into().map_err(|_| {
+            ErrorResponse {
                 error: "Fraud proof ID must be 32 bytes".to_string(),
-            })?,
-    );
+            }
+        })?);
 
     let fraud_proof = coordinator
         .proof_manager
@@ -1307,9 +1306,18 @@ async fn get_provider_stats(
     let deals = coordinator.get_provider_deals(provider).await;
     let total_acceptances = coordinator.get_provider_acceptance_count(provider).await;
 
-    let active = deals.iter().filter(|d| d.status == StorageDealStatus::Active).count();
-    let completed = deals.iter().filter(|d| d.status == StorageDealStatus::Completed).count();
-    let failed = deals.iter().filter(|d| d.status == StorageDealStatus::Failed).count();
+    let active = deals
+        .iter()
+        .filter(|d| d.status == StorageDealStatus::Active)
+        .count();
+    let completed = deals
+        .iter()
+        .filter(|d| d.status == StorageDealStatus::Completed)
+        .count();
+    let failed = deals
+        .iter()
+        .filter(|d| d.status == StorageDealStatus::Failed)
+        .count();
     let total_storage: u64 = deals.iter().map(|d| d.data_size).sum();
 
     Ok(Json(ProviderStatsResponse {
@@ -1340,8 +1348,14 @@ async fn get_client_stats(
     let deals = coordinator.get_client_deals(client).await;
     let total_intents = coordinator.get_client_intent_count(client).await;
 
-    let active = deals.iter().filter(|d| d.status == StorageDealStatus::Active).count();
-    let completed = deals.iter().filter(|d| d.status == StorageDealStatus::Completed).count();
+    let active = deals
+        .iter()
+        .filter(|d| d.status == StorageDealStatus::Active)
+        .count();
+    let completed = deals
+        .iter()
+        .filter(|d| d.status == StorageDealStatus::Completed)
+        .count();
     let total_storage: u64 = deals.iter().map(|d| d.data_size).sum();
 
     Ok(Json(ClientStatsResponse {

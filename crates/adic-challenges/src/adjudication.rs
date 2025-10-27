@@ -109,6 +109,7 @@ impl DisputeAdjudicator {
     }
 
     /// Set metrics for fraud proof tracking
+    #[allow(clippy::too_many_arguments)]
     pub fn set_metrics(
         &mut self,
         fraud_proofs_submitted: Arc<prometheus::IntCounter>,
@@ -151,7 +152,7 @@ impl DisputeAdjudicator {
                 eligible_nodes,
             )
             .await
-            .map_err(|e| ChallengeError::QuorumError(e))?;
+            .map_err(ChallengeError::QuorumError)?;
 
         info!(
             fraud_proof_id = hex::encode(proof.id.as_bytes()),
@@ -196,7 +197,7 @@ impl DisputeAdjudicator {
         let vote_start = std::time::Instant::now();
         let vote_result =
             QuorumVerifier::verify_quorum_vote(&quorum, &votes, self.config.ruling_threshold)
-                .map_err(|e| ChallengeError::QuorumError(e))?;
+                .map_err(ChallengeError::QuorumError)?;
 
         // Update quorum vote metrics
         if let Some(ref counter) = self.quorum_votes_total {
@@ -209,10 +210,8 @@ impl DisputeAdjudicator {
             if let Some(ref counter) = self.quorum_votes_passed {
                 counter.inc();
             }
-        } else {
-            if let Some(ref counter) = self.quorum_votes_failed {
-                counter.inc();
-            }
+        } else if let Some(ref counter) = self.quorum_votes_failed {
+            counter.inc();
         }
 
         // Separate votes by decision

@@ -13,7 +13,6 @@ use adic_vrf::VRFService;
 use std::sync::Arc;
 
 fn create_test_deal() -> StorageDeal {
-
     StorageDeal {
         approvals: [[0u8; 32]; 4],
         features: [0; 3],
@@ -64,12 +63,8 @@ async fn test_vrf_grace_period_enforcement() {
     let storage = Arc::new(MemoryStorage::new());
     let balance_manager = Arc::new(BalanceManager::new(storage));
 
-    let manager = ProofCycleManager::new_for_testing(
-        config,
-        balance_manager,
-        challenge_manager,
-        vrf_service,
-    );
+    let manager =
+        ProofCycleManager::new_for_testing(config, balance_manager, challenge_manager, vrf_service);
 
     let deal = create_test_deal();
 
@@ -77,11 +72,20 @@ async fn test_vrf_grace_period_enforcement() {
     let epoch = 15;
     let current_epoch = 15; // Same epoch - age = 0, within grace period
 
-    let result = manager.generate_challenge(&deal, epoch, current_epoch).await;
+    let result = manager
+        .generate_challenge(&deal, epoch, current_epoch)
+        .await;
 
-    #[cfg(all(not(test), not(debug_assertions), not(feature = "allow-deterministic-challenges")))]
+    #[cfg(all(
+        not(test),
+        not(debug_assertions),
+        not(feature = "allow-deterministic-challenges")
+    ))]
     {
-        assert!(result.is_err(), "Should fail in production without VRF for recent epoch");
+        assert!(
+            result.is_err(),
+            "Should fail in production without VRF for recent epoch"
+        );
         println!("✓ Production mode correctly rejects deterministic fallback");
     }
 
@@ -95,8 +99,13 @@ async fn test_vrf_grace_period_enforcement() {
     let old_epoch = 10;
     let current_epoch = 15; // Age = 5, outside grace period of 3
 
-    let result = manager.generate_challenge(&deal, old_epoch, current_epoch).await;
-    assert!(result.is_ok(), "Should allow deterministic fallback for old epochs");
+    let result = manager
+        .generate_challenge(&deal, old_epoch, current_epoch)
+        .await;
+    assert!(
+        result.is_ok(),
+        "Should allow deterministic fallback for old epochs"
+    );
     let challenges = result.unwrap();
     assert_eq!(challenges.len(), 3); // chunks_per_challenge
     println!("✓ Old epochs allow deterministic fallback");
@@ -123,12 +132,8 @@ async fn test_vrf_grace_period_boundaries() {
     let storage = Arc::new(MemoryStorage::new());
     let balance_manager = Arc::new(BalanceManager::new(storage));
 
-    let manager = ProofCycleManager::new_for_testing(
-        config,
-        balance_manager,
-        challenge_manager,
-        vrf_service,
-    );
+    let manager =
+        ProofCycleManager::new_for_testing(config, balance_manager, challenge_manager, vrf_service);
 
     let deal = create_test_deal();
 
@@ -136,19 +141,33 @@ async fn test_vrf_grace_period_boundaries() {
     let epoch = 10;
     let current_epoch = 13; // Age = 3, exactly at grace period boundary
 
-    let result = manager.generate_challenge(&deal, epoch, current_epoch).await;
-    assert!(result.is_ok(), "Should allow fallback at exact grace period boundary");
+    let result = manager
+        .generate_challenge(&deal, epoch, current_epoch)
+        .await;
+    assert!(
+        result.is_ok(),
+        "Should allow fallback at exact grace period boundary"
+    );
     println!("✓ Boundary condition (age == grace_period) allows fallback");
 
     // Test boundary: epoch_age = grace_period - 1 (should block in production)
     let epoch = 11;
     let current_epoch = 13; // Age = 2, within grace period
 
-    let result = manager.generate_challenge(&deal, epoch, current_epoch).await;
+    let result = manager
+        .generate_challenge(&deal, epoch, current_epoch)
+        .await;
 
-    #[cfg(all(not(test), not(debug_assertions), not(feature = "allow-deterministic-challenges")))]
+    #[cfg(all(
+        not(test),
+        not(debug_assertions),
+        not(feature = "allow-deterministic-challenges")
+    ))]
     {
-        assert!(result.is_err(), "Should block fallback just inside grace period");
+        assert!(
+            result.is_err(),
+            "Should block fallback just inside grace period"
+        );
         println!("✓ Production blocks fallback for age < grace_period");
     }
 
@@ -180,12 +199,8 @@ async fn test_vrf_success_bypasses_grace_period() {
     let storage = Arc::new(MemoryStorage::new());
     let balance_manager = Arc::new(BalanceManager::new(storage));
 
-    let manager = ProofCycleManager::new_for_testing(
-        config,
-        balance_manager,
-        challenge_manager,
-        vrf_service,
-    );
+    let manager =
+        ProofCycleManager::new_for_testing(config, balance_manager, challenge_manager, vrf_service);
 
     let deal = create_test_deal();
 
@@ -215,7 +230,9 @@ async fn test_vrf_success_bypasses_grace_period() {
         vrf_service2,
     );
 
-    let result = manager2.generate_challenge(&deal, epoch, current_epoch).await;
+    let result = manager2
+        .generate_challenge(&deal, epoch, current_epoch)
+        .await;
     assert!(result.is_ok(), "Should succeed with zero grace period");
     let challenges = result.unwrap();
     assert_eq!(challenges.len(), 3);
@@ -229,8 +246,14 @@ async fn test_config_vrf_grace_period() {
     println!("\n🧪 Testing ProofCycleConfig VRF grace period...");
 
     let config = ProofCycleConfig::default();
-    assert_eq!(config.vrf_grace_period_epochs, 3, "Default grace period should be 3 epochs");
-    println!("✓ Default VRF grace period: {} epochs", config.vrf_grace_period_epochs);
+    assert_eq!(
+        config.vrf_grace_period_epochs, 3,
+        "Default grace period should be 3 epochs"
+    );
+    println!(
+        "✓ Default VRF grace period: {} epochs",
+        config.vrf_grace_period_epochs
+    );
 
     let custom_config = ProofCycleConfig {
         proof_grace_period: 5,
@@ -240,7 +263,10 @@ async fn test_config_vrf_grace_period() {
         vrf_grace_period_epochs: 10, // Custom grace period
     };
     assert_eq!(custom_config.vrf_grace_period_epochs, 10);
-    println!("✓ Custom VRF grace period: {} epochs", custom_config.vrf_grace_period_epochs);
+    println!(
+        "✓ Custom VRF grace period: {} epochs",
+        custom_config.vrf_grace_period_epochs
+    );
 
     println!("✅ Config test passed");
 }

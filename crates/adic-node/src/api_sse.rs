@@ -184,6 +184,9 @@ fn create_event_stream(
 
     use futures_util::StreamExt;
 
+    // Clone event_bus for use in map closure
+    let event_bus_clone = event_bus.clone();
+
     // Wrap the stream to keep the guard alive
     let filtered = merged
         .filter_map(|result| async move {
@@ -196,7 +199,7 @@ fn create_event_stream(
             }
         })
         .filter(move |event| futures_util::future::ready(connection.should_send_event(event)))
-        .map(move |event| create_sse_event(event, metrics.clone()))
+        .map(move |event| create_sse_event(event, event_bus_clone.clone(), metrics.clone()))
         .chain(stream::once(async move {
             // Keep guard alive until stream ends
             drop(_guard);
@@ -206,10 +209,25 @@ fn create_event_stream(
     Box::pin(filtered) as Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>>
 }
 
-/// Create SSE event from NodeEvent
-fn create_sse_event(event: NodeEvent, metrics: Metrics) -> Result<Event, Infallible> {
+/// Create SSE event from NodeEvent with sequence number
+fn create_sse_event(
+    event: NodeEvent,
+    event_bus: Arc<EventBus>,
+    metrics: Metrics,
+) -> Result<Event, Infallible> {
     let event_type = event.event_type();
-    let data = match serde_json::to_string(&event) {
+
+    // Get sequence number for this event type
+    let sequence = event_bus.get_sequence(event_type);
+
+    // Create event envelope with sequence number
+    let envelope = serde_json::json!({
+        "sequence": sequence,
+        "type": event_type,
+        "data": event
+    });
+
+    let data = match serde_json::to_string(&envelope) {
         Ok(json) => json,
         Err(e) => {
             error!(error = %e, "Failed to serialize event");

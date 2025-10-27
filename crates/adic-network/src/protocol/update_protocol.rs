@@ -70,6 +70,9 @@ pub struct UpdateProtocol {
     /// Peers that have specific versions
     version_peers: Arc<RwLock<HashMap<String, HashSet<PeerId>>>>,
 
+    /// Current running version of each peer
+    current_peer_versions: Arc<RwLock<HashMap<PeerId, String>>>,
+
     /// Downloaded chunks for each version
     downloaded_chunks: Arc<RwLock<VersionChunks>>,
 
@@ -126,6 +129,7 @@ impl UpdateProtocol {
             active_transfers: Arc::new(RwLock::new(HashMap::new())),
             peer_versions: Arc::new(RwLock::new(HashMap::new())),
             version_peers: Arc::new(RwLock::new(HashMap::new())),
+            current_peer_versions: Arc::new(RwLock::new(HashMap::new())),
             downloaded_chunks: Arc::new(RwLock::new(HashMap::new())),
             chunk_hashes: Arc::new(RwLock::new(HashMap::new())),
             transfer_semaphore: Arc::new(Semaphore::new(config.max_concurrent_transfers)),
@@ -312,14 +316,25 @@ impl UpdateProtocol {
         current_version: String,
         available_versions: Vec<VersionInfo>,
     ) -> Result<()> {
-        debug!(
+        info!(
             peer_id = %from_peer,
             current_version = %current_version,
             available_count = available_versions.len(),
-            "Version response received"
+            "📦 Version response received from peer"
         );
 
-        // Store peer's versions
+        // Store peer's current running version
+        {
+            let mut current_versions = self.current_peer_versions.write().await;
+            current_versions.insert(from_peer, current_version.clone());
+            info!(
+                peer_id = %from_peer,
+                version = %current_version,
+                "✅ Stored peer current version"
+            );
+        }
+
+        // Store peer's available versions
         {
             let mut peer_versions = self.peer_versions.write().await;
             peer_versions.insert(from_peer, available_versions.clone());
@@ -588,6 +603,12 @@ impl UpdateProtocol {
             .iter()
             .map(|(v, peers)| (v.clone(), peers.iter().copied().collect()))
             .collect()
+    }
+
+    /// Get current running version for each peer
+    pub async fn get_peer_current_versions(&self) -> HashMap<PeerId, String> {
+        let current_versions = self.current_peer_versions.read().await;
+        current_versions.clone()
     }
 
     async fn get_local_versions(&self) -> Vec<VersionInfo> {

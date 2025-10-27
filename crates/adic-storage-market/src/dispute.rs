@@ -149,7 +149,9 @@ impl DisputeChallenge {
         deposit: AdicAmount,
     ) -> Self {
         let now = chrono::Utc::now().timestamp();
-        let now_nanos = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(now * 1_000_000_000);
+        let now_nanos = chrono::Utc::now()
+            .timestamp_nanos_opt()
+            .unwrap_or(now * 1_000_000_000);
         let mut dispute_data = Vec::new();
         dispute_data.extend_from_slice(&deal_id.to_le_bytes());
         dispute_data.extend_from_slice(client.as_bytes());
@@ -247,8 +249,8 @@ impl Default for DisputeConfig {
             quorum_size: 15,
             ruling_threshold: 0.66,
             resolution_deadline: 100,
-            client_loss_penalty: 0.5,          // 50% of dispute deposit
-            provider_corruption_penalty: 0.3,   // 30% of collateral
+            client_loss_penalty: 0.5,         // 50% of dispute deposit
+            provider_corruption_penalty: 0.3, // 30% of collateral
         }
     }
 }
@@ -409,8 +411,18 @@ impl DisputeManager {
         );
 
         // Update dispute state
-        self.disputes.write().await.get_mut(dispute_id).unwrap().resolution = Some(resolution.clone());
-        self.disputes.write().await.get_mut(dispute_id).unwrap().status = DisputeStatus::Resolved;
+        self.disputes
+            .write()
+            .await
+            .get_mut(dispute_id)
+            .unwrap()
+            .resolution = Some(resolution.clone());
+        self.disputes
+            .write()
+            .await
+            .get_mut(dispute_id)
+            .unwrap()
+            .status = DisputeStatus::Resolved;
 
         info!(
             "Dispute {} resolved automatically: {:?}",
@@ -433,7 +445,10 @@ impl DisputeManager {
             DisputeType::DataUnavailable => {
                 // Check provider health
                 if matches!(provider_health, ProviderHealth::Offline) {
-                    let slash = self.multiply_by_percentage(deal.provider_collateral, self.config.provider_corruption_penalty);
+                    let slash = self.multiply_by_percentage(
+                        deal.provider_collateral,
+                        self.config.provider_corruption_penalty,
+                    );
                     let refund = self.calculate_remaining_payment(deal);
                     (
                         DisputeRuling::ClientWins,
@@ -468,7 +483,10 @@ impl DisputeManager {
                         (
                             DisputeRuling::ProviderWins,
                             "Provider met SLA requirements".to_string(),
-                            self.multiply_by_percentage(challenge.deposit, self.config.client_loss_penalty),
+                            self.multiply_by_percentage(
+                                challenge.deposit,
+                                self.config.client_loss_penalty,
+                            ),
                             AdicAmount::ZERO,
                         )
                     }
@@ -509,16 +527,21 @@ impl DisputeManager {
         let challenge = &state.challenge;
 
         // Determine majority ruling
-        let ruling = self.determine_majority_ruling(&quorum_votes.iter().map(|(_, r)| *r).collect::<Vec<_>>());
+        let ruling = self
+            .determine_majority_ruling(&quorum_votes.iter().map(|(_, r)| *r).collect::<Vec<_>>());
 
         let (slash_amount, refund_amount) = match ruling {
             DisputeRuling::ClientWins => {
-                let slash = self.multiply_by_percentage(deal.provider_collateral, self.config.provider_corruption_penalty);
+                let slash = self.multiply_by_percentage(
+                    deal.provider_collateral,
+                    self.config.provider_corruption_penalty,
+                );
                 let refund = self.calculate_remaining_payment(deal);
                 (slash, refund.saturating_add(challenge.deposit))
             }
             DisputeRuling::ProviderWins => {
-                let slash = self.multiply_by_percentage(challenge.deposit, self.config.client_loss_penalty);
+                let slash =
+                    self.multiply_by_percentage(challenge.deposit, self.config.client_loss_penalty);
                 (slash, AdicAmount::ZERO)
             }
             DisputeRuling::Inconclusive => {
@@ -541,8 +564,18 @@ impl DisputeManager {
         resolution.quorum_votes = quorum_votes.iter().map(|(_, ruling)| *ruling).collect();
 
         // Update dispute state
-        self.disputes.write().await.get_mut(dispute_id).unwrap().resolution = Some(resolution.clone());
-        self.disputes.write().await.get_mut(dispute_id).unwrap().status = DisputeStatus::Resolved;
+        self.disputes
+            .write()
+            .await
+            .get_mut(dispute_id)
+            .unwrap()
+            .resolution = Some(resolution.clone());
+        self.disputes
+            .write()
+            .await
+            .get_mut(dispute_id)
+            .unwrap()
+            .status = DisputeStatus::Resolved;
 
         info!(
             "Dispute {} resolved via quorum: {:?} ({} votes)",
@@ -557,8 +590,14 @@ impl DisputeManager {
     /// Determine majority ruling from votes
     fn determine_majority_ruling(&self, votes: &[DisputeRuling]) -> DisputeRuling {
         let total = votes.len() as f64;
-        let client_wins = votes.iter().filter(|v| matches!(v, DisputeRuling::ClientWins)).count() as f64;
-        let provider_wins = votes.iter().filter(|v| matches!(v, DisputeRuling::ProviderWins)).count() as f64;
+        let client_wins = votes
+            .iter()
+            .filter(|v| matches!(v, DisputeRuling::ClientWins))
+            .count() as f64;
+        let provider_wins = votes
+            .iter()
+            .filter(|v| matches!(v, DisputeRuling::ProviderWins))
+            .count() as f64;
 
         if client_wins / total >= self.config.ruling_threshold {
             DisputeRuling::ClientWins
@@ -642,7 +681,10 @@ impl DisputeManager {
                 DisputeStatus::Expired => stats.expired_disputes += 1,
             }
 
-            *stats.disputes_by_type.entry(state.challenge.dispute_type).or_insert(0) += 1;
+            *stats
+                .disputes_by_type
+                .entry(state.challenge.dispute_type)
+                .or_insert(0) += 1;
         }
 
         stats
@@ -787,10 +829,16 @@ mod tests {
         // Simulate quorum votes (10 client wins, 5 provider wins)
         let mut votes = Vec::new();
         for i in 0..10 {
-            votes.push((AccountAddress::from_bytes([i as u8; 32]), DisputeRuling::ClientWins));
+            votes.push((
+                AccountAddress::from_bytes([i as u8; 32]),
+                DisputeRuling::ClientWins,
+            ));
         }
         for i in 10..15 {
-            votes.push((AccountAddress::from_bytes([i as u8; 32]), DisputeRuling::ProviderWins));
+            votes.push((
+                AccountAddress::from_bytes([i as u8; 32]),
+                DisputeRuling::ProviderWins,
+            ));
         }
 
         let resolution = manager
@@ -818,7 +866,7 @@ mod tests {
             AdicAmount::from_adic(0.5),
         );
         challenge.measured_performance = Some(PerformanceMetrics {
-            bandwidth_bps: 1_000_000,      // 1 Mbps
+            bandwidth_bps: 1_000_000, // 1 Mbps
             latency_ms: 500,
             required_bandwidth_bps: 10_000_000, // 10 Mbps required
             required_latency_ms: 100,
@@ -857,6 +905,9 @@ mod tests {
         let stats = manager.get_stats().await;
         assert_eq!(stats.total_disputes, 3);
         assert_eq!(stats.pending_disputes, 3);
-        assert_eq!(stats.disputes_by_type.get(&DisputeType::DataUnavailable), Some(&3));
+        assert_eq!(
+            stats.disputes_by_type.get(&DisputeType::DataUnavailable),
+            Some(&3)
+        );
     }
 }

@@ -1,11 +1,11 @@
-pub mod selection;
-pub mod verification;
 pub mod diversity;
-pub mod types;
 pub mod error;
+pub mod selection;
+pub mod types;
+pub mod verification;
 
-pub use selection::{NodeInfo, QuorumSelector};
-pub use verification::QuorumVerifier;
-pub use diversity::{DiversityCaps, enforce_diversity_caps};
-pub use types::{QuorumConfig, QuorumMember, QuorumResult, QuorumVote};
+pub use diversity::{enforce_diversity_caps, DiversityCaps};
 pub use error::{QuorumError, Result};
+pub use selection::{NodeInfo, QuorumSelector};
+pub use types::{QuorumConfig, QuorumMember, QuorumResult, QuorumVote};
+pub use verification::QuorumVerifier;

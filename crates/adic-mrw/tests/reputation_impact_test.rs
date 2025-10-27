@@ -52,9 +52,15 @@ async fn test_reputation_impacts_parent_selection() {
     }
 
     // Low reputation proposer - poor behavior
-    consensus.reputation.bad_update(&low_rep_proposer, 5.0).await;
+    consensus
+        .reputation
+        .bad_update(&low_rep_proposer, 5.0)
+        .await;
 
-    let high_rep = consensus.reputation.get_reputation(&high_rep_proposer).await;
+    let high_rep = consensus
+        .reputation
+        .get_reputation(&high_rep_proposer)
+        .await;
     let medium_rep = consensus
         .reputation
         .get_reputation(&medium_rep_proposer)
@@ -101,12 +107,7 @@ async fn test_reputation_impacts_parent_selection() {
     for _trial in 0..num_trials {
         // Select parents using MRW with reputation
         let selected_parents = mrw
-            .select_parents(
-                &new_features,
-                &tip_ids,
-                &*storage,
-                &consensus,
-            )
+            .select_parents(&new_features, &tip_ids, &*storage, &consensus)
             .await
             .unwrap();
 
@@ -227,12 +228,7 @@ async fn test_c3_prevents_low_reputation_parents() {
     ]);
 
     let selected_parents = mrw
-        .select_parents(
-            &new_features,
-            &tip_ids,
-            &storage,
-            &consensus,
-        )
+        .select_parents(&new_features, &tip_ids, &storage, &consensus)
         .await
         .unwrap();
 
@@ -240,7 +236,10 @@ async fn test_c3_prevents_low_reputation_parents() {
     // and likely not be selected
     for parent_id in &selected_parents {
         if let Ok(Some(parent)) = storage.get_message(parent_id).await {
-            let rep = consensus.reputation.get_reputation(&parent.proposer_pk).await;
+            let rep = consensus
+                .reputation
+                .get_reputation(&parent.proposer_pk)
+                .await;
             println!("Selected parent reputation: {:.3}", rep);
 
             // If we enforce C3 strictly, this should not select very low reputation parents

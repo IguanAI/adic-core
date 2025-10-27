@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "adic-app-common"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-consensus",
  "adic-crypto",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "adic-bench"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-consensus",
  "adic-crypto",
@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "adic-challenges"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-app-common",
  "adic-consensus",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "adic-consensus"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-crypto",
  "adic-economics",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "adic-crypto"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-consensus",
  "adic-math",
@@ -129,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "adic-economics"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-storage",
  "adic-types",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "adic-finality"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-consensus",
  "adic-crypto",
@@ -182,7 +182,7 @@ dependencies = [
 
 [[package]]
 name = "adic-governance"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-app-common",
  "adic-challenges",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "adic-math"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-types",
  "num-bigint 0.4.6",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "adic-mrw"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-consensus",
  "adic-math",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "adic-network"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-consensus",
  "adic-crypto",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "adic-node"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-app-common",
  "adic-challenges",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "adic-pouw"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-app-common",
  "adic-challenges",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "adic-quorum"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-app-common",
  "adic-consensus",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "adic-storage"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-crypto",
  "adic-types",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "adic-storage-market"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-app-common",
  "adic-challenges",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "adic-types"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bincode",
  "blake3",
@@ -465,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "adic-vrf"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adic-app-common",
  "adic-consensus",
@@ -840,6 +840,7 @@ dependencies = [
  "matchit",
  "memchr",
  "mime",
+ "multer",
  "percent-encoding",
  "pin-project-lite",
  "rustversion",

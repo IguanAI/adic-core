@@ -22,7 +22,7 @@ exclude = [
 resolver = "2"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 authors = ["ADIC Core Team"]
 license = "MIT"
@@ -72,7 +72,7 @@ config = "0.14"
 lru = "0.12"
 
 # HTTP/API
-axum = { version = "0.7", features = ["ws"] }
+axum = { version = "0.7", features = ["ws", "multipart"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 futures-util = "0.3"

@@ -426,11 +426,7 @@ impl StateSync {
         // Emit progress event with tracked peer
         if let Some(peer) = state.sync_peer {
             self.event_sender
-                .send(SyncEvent::SyncProgress(
-                    peer,
-                    synced_messages,
-                    progress,
-                ))
+                .send(SyncEvent::SyncProgress(peer, synced_messages, progress))
                 .ok();
         }
 

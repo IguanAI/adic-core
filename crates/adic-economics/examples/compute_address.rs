@@ -15,5 +15,8 @@ fn main() {
     println!("=== New v4 Wallet Address ===");
     println!("Public Key (hex): {}", pubkey_hex);
     println!("Address (hex):    {}", hex::encode(address.as_bytes()));
-    println!("Address (bech32): {}", address.to_bech32().expect("Failed to encode"));
+    println!(
+        "Address (bech32): {}",
+        address.to_bech32().expect("Failed to encode")
+    );
 }

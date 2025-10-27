@@ -1,6 +1,6 @@
 use crate::{
     canonical::{compute_canonical_randomness, compute_challenge, compute_vrf_score},
-    VRFCommit, VRFError, VRFOpen, VRFState, Result,
+    Result, VRFCommit, VRFError, VRFOpen, VRFState,
 };
 use adic_consensus::ReputationTracker;
 use std::collections::HashMap;
@@ -272,11 +272,7 @@ impl VRFService {
         if epoch > 0 {
             if let Some(prev_state) = states.get(&(epoch - 1)) {
                 if prev_state.is_finalized {
-                    warn!(
-                        epoch,
-                        "Using fallback randomness from epoch {}",
-                        epoch - 1
-                    );
+                    warn!(epoch, "Using fallback randomness from epoch {}", epoch - 1);
                     return Ok(prev_state.canonical_randomness.unwrap());
                 }
             }
@@ -324,19 +320,13 @@ impl VRFService {
     /// Get number of commits for an epoch
     pub async fn get_commit_count(&self, epoch: u64) -> usize {
         let states = self.states.read().await;
-        states
-            .get(&epoch)
-            .map(|s| s.commits.len())
-            .unwrap_or(0)
+        states.get(&epoch).map(|s| s.commits.len()).unwrap_or(0)
     }
 
     /// Get number of reveals for an epoch
     pub async fn get_reveal_count(&self, epoch: u64) -> usize {
         let states = self.states.read().await;
-        states
-            .get(&epoch)
-            .map(|s| s.reveals.len())
-            .unwrap_or(0)
+        states.get(&epoch).map(|s| s.reveals.len()).unwrap_or(0)
     }
 
     /// Set finalized randomness directly (test helper only - not for production use)
@@ -387,13 +377,7 @@ mod tests {
         service.submit_commit(commit.clone()).await.unwrap();
 
         // Create reveal
-        let reveal = VRFOpen::new(
-            msg.clone(),
-            100,
-            commit.id(),
-            vrf_proof.to_vec(),
-            committer,
-        );
+        let reveal = VRFOpen::new(msg.clone(), 100, commit.id(), vrf_proof.to_vec(), committer);
 
         // Submit reveal
         service.submit_reveal(reveal, 100).await.unwrap();

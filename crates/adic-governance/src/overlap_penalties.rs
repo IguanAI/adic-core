@@ -154,7 +154,10 @@ impl OverlapPenaltyTracker {
 
         // Need sufficient history for meaningful statistics
         if history.len() < MIN_PROPOSALS_FOR_PENALTY {
-            debug!("Insufficient history for overlap penalties (need {})", MIN_PROPOSALS_FOR_PENALTY);
+            debug!(
+                "Insufficient history for overlap penalties (need {})",
+                MIN_PROPOSALS_FOR_PENALTY
+            );
             return;
         }
 
@@ -278,7 +281,9 @@ impl OverlapPenaltyTracker {
     /// Get overlap statistics for a voter
     pub async fn get_voter_stats(&self, voter: &PublicKey) -> Option<(usize, f64)> {
         let stats = self.voter_stats.read().await;
-        stats.get(voter).map(|s| (s.participation_count, s.attenuation_factor))
+        stats
+            .get(voter)
+            .map(|s| (s.participation_count, s.attenuation_factor))
     }
 
     /// Advance epoch (for decay calculation)
@@ -294,7 +299,11 @@ impl OverlapPenaltyTracker {
     }
 
     /// Detect voting rings (groups with high mutual overlap)
-    pub async fn detect_rings(&self, min_ring_size: usize, min_overlap: f64) -> Vec<Vec<PublicKey>> {
+    pub async fn detect_rings(
+        &self,
+        min_ring_size: usize,
+        min_overlap: f64,
+    ) -> Vec<Vec<PublicKey>> {
         let stats = self.voter_stats.read().await;
         let mut rings = Vec::new();
 
@@ -371,9 +380,7 @@ mod tests {
 
         // Each proposal has different voters (no overlap)
         for i in 0..10 {
-            tracker
-                .record_votes([i as u8; 32], &[voters[i]])
-                .await;
+            tracker.record_votes([i as u8; 32], &[voters[i]]).await;
         }
 
         // No penalty should be applied (η = 1.0)
@@ -409,9 +416,21 @@ mod tests {
         // Ring members should have penalty (η < 1.0)
         for voter in ring {
             let eta = tracker.get_attenuation_factor(voter).await;
-            assert!(eta < 1.0, "Ring member should have penalty, got eta={}", eta);
-            assert!(eta > 0.3, "Penalty should not be too severe, got eta={}", eta);
-            assert!(eta < 0.7, "Penalty should be meaningful for coordinated ring, got eta={}", eta);
+            assert!(
+                eta < 1.0,
+                "Ring member should have penalty, got eta={}",
+                eta
+            );
+            assert!(
+                eta > 0.3,
+                "Penalty should not be too severe, got eta={}",
+                eta
+            );
+            assert!(
+                eta < 0.7,
+                "Penalty should be meaningful for coordinated ring, got eta={}",
+                eta
+            );
 
             let credits = tracker.apply_penalty(voter, 100.0).await;
             assert!(credits < 100.0);
@@ -486,13 +505,17 @@ mod tests {
 
         // Check that ring contains at least 2 of the coordinated voters
         let ring_has_coordinated = rings.iter().any(|ring| {
-            let count = ring.iter().filter(|v| {
-                **v == voters[0] || **v == voters[1] || **v == voters[2]
-            }).count();
+            let count = ring
+                .iter()
+                .filter(|v| **v == voters[0] || **v == voters[1] || **v == voters[2])
+                .count();
             count >= 2
         });
 
-        assert!(ring_has_coordinated, "Ring should contain coordinated voters");
+        assert!(
+            ring_has_coordinated,
+            "Ring should contain coordinated voters"
+        );
     }
 
     #[tokio::test]
@@ -502,21 +525,20 @@ mod tests {
         // Low lambda (lenient)
         let tracker_lenient = OverlapPenaltyTracker::new(0.5, 0.9, 20);
         for i in 0..10 {
-            tracker_lenient
-                .record_votes([i as u8; 32], &voters)
-                .await;
+            tracker_lenient.record_votes([i as u8; 32], &voters).await;
         }
         let eta_lenient = tracker_lenient.get_attenuation_factor(&voters[0]).await;
 
         // High lambda (strict)
         let tracker_strict = OverlapPenaltyTracker::new(5.0, 0.9, 20);
         for i in 0..10 {
-            tracker_strict
-                .record_votes([i as u8; 32], &voters)
-                .await;
+            tracker_strict.record_votes([i as u8; 32], &voters).await;
         }
         let eta_strict = tracker_strict.get_attenuation_factor(&voters[0]).await;
 
-        assert!(eta_lenient > eta_strict, "Higher lambda should result in stronger penalty");
+        assert!(
+            eta_lenient > eta_strict,
+            "Higher lambda should result in stronger penalty"
+        );
     }
 }

@@ -55,7 +55,9 @@ async fn create_test_node_with_governance() -> Arc<AdicNode> {
         max_concurrent_proposals: 10,
     };
 
-    let node = node.with_governance_manager(lifecycle_config, protocol_config).unwrap();
+    let node = node
+        .with_governance_manager(lifecycle_config, protocol_config)
+        .unwrap();
 
     Arc::new(node)
 }
@@ -215,18 +217,9 @@ async fn test_governance_voting() {
     assert_eq!(votes.len(), 3, "All three votes should be recorded");
 
     println!("✅ Governance voting successful");
-    println!(
-        "   Voter 1 (R=100): {} credits",
-        100.0_f64.sqrt()
-    );
-    println!(
-        "   Voter 2 (R=10000): {} credits",
-        10000.0_f64.sqrt()
-    );
-    println!(
-        "   Voter 3 (R=25): {} credits",
-        25.0_f64.sqrt()
-    );
+    println!("   Voter 1 (R=100): {} credits", 100.0_f64.sqrt());
+    println!("   Voter 2 (R=10000): {} credits", 10000.0_f64.sqrt());
+    println!("   Voter 3 (R=25): {} credits", 25.0_f64.sqrt());
 }
 
 #[tokio::test]
@@ -240,8 +233,7 @@ async fn test_governance_voting_credits_calculation() {
     let r1 = 100.0_f64;
     let expected_credits1 = r1.sqrt();
     assert_eq!(
-        expected_credits1,
-        10.0,
+        expected_credits1, 10.0,
         "Credits for R=100 should be √100 = 10"
     );
 
@@ -249,8 +241,7 @@ async fn test_governance_voting_credits_calculation() {
     let r2 = rmax;
     let expected_credits2 = r2.sqrt();
     assert_eq!(
-        expected_credits2,
-        316.22776601683796,
+        expected_credits2, 316.22776601683796,
         "Credits for R=Rmax should be √100000"
     );
 
@@ -259,15 +250,17 @@ async fn test_governance_voting_credits_calculation() {
     let capped = r3.min(rmax);
     let expected_credits3 = capped.sqrt();
     assert_eq!(
-        expected_credits3,
-        316.22776601683796,
+        expected_credits3, 316.22776601683796,
         "Credits should be capped at √Rmax even when R > Rmax"
     );
 
     println!("✅ Voting credits calculation verified");
     println!("   R=100 → credits={}", expected_credits1);
     println!("   R=100,000 (Rmax) → credits={}", expected_credits2);
-    println!("   R=1,000,000 (>Rmax) → credits={} (capped)", expected_credits3);
+    println!(
+        "   R=1,000,000 (>Rmax) → credits={} (capped)",
+        expected_credits3
+    );
 }
 
 #[tokio::test]
@@ -368,10 +361,7 @@ async fn test_governance_treasury_grant_integration() {
     );
 
     println!("✅ Treasury grant proposal integration verified");
-    println!(
-        "   Recipient: {}",
-        hex::encode(recipient_pk.as_bytes())
-    );
+    println!("   Recipient: {}", hex::encode(recipient_pk.as_bytes()));
     println!("   Amount: 1000 ADIC");
     println!("   Schedule: Atomic");
 }
@@ -410,10 +400,16 @@ async fn test_governance_parameter_proposal() {
 
     // Submit constitutional proposal
     let result = gov_manager.submit_proposal(proposal.clone()).await;
-    assert!(result.is_ok(), "Constitutional proposal should be submitted");
+    assert!(
+        result.is_ok(),
+        "Constitutional proposal should be submitted"
+    );
 
     // Verify proposal class
-    let stored = gov_manager.get_proposal(&proposal.proposal_id).await.unwrap();
+    let stored = gov_manager
+        .get_proposal(&proposal.proposal_id)
+        .await
+        .unwrap();
     assert_eq!(
         stored.class,
         adic_governance::types::ProposalClass::Constitutional,
@@ -491,11 +487,7 @@ async fn test_governance_duplicate_vote_prevention() {
     // The voting engine should handle duplicate votes appropriately
 
     let votes = gov_manager.get_votes(&proposal.proposal_id).await;
-    assert_eq!(
-        votes.len(),
-        1,
-        "Only one vote per voter should be counted"
-    );
+    assert_eq!(votes.len(), 1, "Only one vote per voter should be counted");
 
     println!("✅ Duplicate vote prevention verified");
     println!("   Voter can only cast one vote per proposal");
@@ -527,7 +519,7 @@ async fn test_governance_receipt_emission_with_bls() {
         enact_epoch: 100,
         rationale_cid: "QmReceiptTest".to_string(),
         creation_timestamp: now,
-        voting_end_timestamp: now + chrono::Duration::seconds(60),  // Will be overwritten
+        voting_end_timestamp: now + chrono::Duration::seconds(60), // Will be overwritten
         status: adic_governance::types::ProposalStatus::Voting,
         tally_yes: 0.0,
         tally_no: 0.0,
@@ -593,7 +585,10 @@ async fn test_governance_receipt_emission_with_bls() {
     );
 
     println!("✅ Governance receipt created with BLS signature tracking");
-    println!("   Proposal ID: {}", hex::encode(&proposal.proposal_id[..8]));
+    println!(
+        "   Proposal ID: {}",
+        hex::encode(&proposal.proposal_id[..8])
+    );
     println!("   Result: {:?}", receipt.result);
     println!("   Credits Yes: {}", receipt.quorum_stats.yes);
     println!("   Credits No: {}", receipt.quorum_stats.no);
@@ -630,7 +625,7 @@ async fn test_finalize_governance_voting_full_flow() {
         enact_epoch: 100,
         rationale_cid: "QmFullFlowTest".to_string(),
         creation_timestamp: now,
-        voting_end_timestamp: now + chrono::Duration::seconds(60),  // Will be overwritten
+        voting_end_timestamp: now + chrono::Duration::seconds(60), // Will be overwritten
         status: adic_governance::types::ProposalStatus::Voting,
         tally_yes: 0.0,
         tally_no: 0.0,
@@ -685,8 +680,7 @@ async fn test_finalize_governance_voting_full_flow() {
     // Verify message ID was returned (receipt was emitted to DAG)
     let zero_message_id = adic_types::MessageId::from_bytes([0u8; 32]);
     assert_ne!(
-        message_id,
-        zero_message_id,
+        message_id, zero_message_id,
         "Receipt message ID should be valid"
     );
 
@@ -722,7 +716,7 @@ async fn test_governance_receipt_bls_signature_structure() {
         enact_epoch: 150,
         rationale_cid: "QmBLSStructureTest".to_string(),
         creation_timestamp: now,
-        voting_end_timestamp: now + chrono::Duration::seconds(60),  // Will be overwritten
+        voting_end_timestamp: now + chrono::Duration::seconds(60), // Will be overwritten
         status: adic_governance::types::ProposalStatus::Voting,
         tally_yes: 0.0,
         tally_no: 0.0,
@@ -757,10 +751,7 @@ async fn test_governance_receipt_bls_signature_structure() {
         .unwrap();
 
     // Finalize voting
-    gov_manager
-        .finalize_voting(&proposal_id)
-        .await
-        .unwrap();
+    gov_manager.finalize_voting(&proposal_id).await.unwrap();
 
     // Get receipt
     let receipts = gov_manager.get_receipts(&proposal_id).await;
@@ -786,6 +777,9 @@ async fn test_governance_receipt_bls_signature_structure() {
 
     println!("✅ Governance receipt BLS signature structure verified");
     println!("   Proposal Class: Constitutional");
-    println!("   Quorum Committee: {} members selected", receipt.committee_members.len());
+    println!(
+        "   Quorum Committee: {} members selected",
+        receipt.committee_members.len()
+    );
     println!("   Receipt includes prev_receipt_hash for chain integrity");
 }

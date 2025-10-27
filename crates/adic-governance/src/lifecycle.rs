@@ -1,7 +1,6 @@
 use crate::treasury::TreasuryExecutor;
 use crate::types::{
-    GovernanceProposal, GovernanceReceipt, GovernanceVote, ProposalStatus,
-    VoteResult,
+    GovernanceProposal, GovernanceReceipt, GovernanceVote, ProposalStatus, VoteResult,
 };
 use crate::voting::VotingEngine;
 use crate::{GovernanceError, Result};
@@ -26,7 +25,10 @@ pub const DST_GOVERNANCE_RECEIPT: &[u8] = b"ADIC-GOV-R-v1";
 
 /// Callback function type for receipt emission to DAG
 pub type ReceiptCallback = Arc<
-    dyn Fn(GovernanceReceipt, u64) -> Pin<Box<dyn Future<Output = std::result::Result<MessageId, String>> + Send>>
+    dyn Fn(
+            GovernanceReceipt,
+            u64,
+        ) -> Pin<Box<dyn Future<Output = std::result::Result<MessageId, String>> + Send>>
         + Send
         + Sync,
 >;
@@ -59,13 +61,13 @@ impl Default for LifecycleConfig {
         Self {
             min_proposer_reputation: 100.0,
             voting_duration_secs: 7 * 24 * 3600, // 7 days
-            min_quorum: 0.1,                      // 10% participation
+            min_quorum: 0.1,                     // 10% participation
             rmax: 100_000.0,
             gamma_f1: 2.0,
             gamma_f2: 3.0,
             min_timelock_secs: 1000.0,
-            committee_size: 15,                   // Governance committee size
-            bls_threshold: 10,                    // 2/3 threshold (10 of 15)
+            committee_size: 15, // Governance committee size
+            bls_threshold: 10,  // 2/3 threshold (10 of 15)
         }
     }
 }
@@ -100,10 +102,7 @@ pub struct ProposalLifecycleManager {
 
 impl ProposalLifecycleManager {
     /// Create new lifecycle manager
-    pub fn new(
-        config: LifecycleConfig,
-        reputation_tracker: Arc<ReputationTracker>,
-    ) -> Self {
+    pub fn new(config: LifecycleConfig, reputation_tracker: Arc<ReputationTracker>) -> Self {
         let voting_engine = VotingEngine::new(config.rmax, config.min_quorum);
 
         Self {
@@ -196,8 +195,8 @@ impl ProposalLifecycleManager {
         }
 
         // Set voting period
-        proposal.voting_end_timestamp =
-            proposal.creation_timestamp + chrono::Duration::seconds(self.config.voting_duration_secs);
+        proposal.voting_end_timestamp = proposal.creation_timestamp
+            + chrono::Duration::seconds(self.config.voting_duration_secs);
 
         // Set initial status
         proposal.status = ProposalStatus::Voting;
@@ -223,9 +222,9 @@ impl ProposalLifecycleManager {
     pub async fn cast_vote(&self, vote: GovernanceVote) -> Result<()> {
         // Get proposal
         let proposals = self.proposals.read().await;
-        let proposal = proposals
-            .get(&vote.proposal_id)
-            .ok_or_else(|| GovernanceError::ProposalNotFound(hex::encode(&vote.proposal_id[..8])))?;
+        let proposal = proposals.get(&vote.proposal_id).ok_or_else(|| {
+            GovernanceError::ProposalNotFound(hex::encode(&vote.proposal_id[..8]))
+        })?;
 
         // Check proposal is in voting status
         if proposal.status != ProposalStatus::Voting {
@@ -241,13 +240,11 @@ impl ProposalLifecycleManager {
         }
 
         // Get voter reputation
-        let voter_rep = self
-            .reputation_tracker
-            .get_reputation(&vote.voter_pk)
-            .await;
+        let voter_rep = self.reputation_tracker.get_reputation(&vote.voter_pk).await;
 
         // Validate vote credits match reputation
-        self.voting_engine.validate_credits(vote.credits, voter_rep)?;
+        self.voting_engine
+            .validate_credits(vote.credits, voter_rep)?;
 
         // Check for duplicate vote
         let votes = self.votes.read().await;
@@ -303,7 +300,10 @@ impl ProposalLifecycleManager {
         let votes = self.votes.read().await;
         let proposal_votes = votes.get(proposal_id).cloned().unwrap_or_default();
 
-        let stats = self.voting_engine.tally_votes(&proposal_votes, proposal_id).await?;
+        let stats = self
+            .voting_engine
+            .tally_votes(&proposal_votes, proposal_id)
+            .await?;
 
         // Update proposal tallies
         proposal.tally_yes = stats.yes;
@@ -315,9 +315,7 @@ impl ProposalLifecycleManager {
         let total_eligible = self.calculate_total_eligible_credits().await;
 
         // Check quorum
-        let quorum_check = self
-            .voting_engine
-            .check_quorum(&stats, total_eligible);
+        let quorum_check = self.voting_engine.check_quorum(&stats, total_eligible);
 
         // Determine result
         let result = if quorum_check.is_ok() {
@@ -425,14 +423,12 @@ impl ProposalLifecycleManager {
 
         // Get message ID for this proposal
         let message_ids = self.proposal_message_ids.read().await;
-        let message_id = message_ids
-            .get(proposal_id)
-            .ok_or_else(|| {
-                GovernanceError::InvalidOperation(format!(
-                    "Message ID not found for proposal {}",
-                    hex::encode(&proposal_id[..8])
-                ))
-            })?;
+        let message_id = message_ids.get(proposal_id).ok_or_else(|| {
+            GovernanceError::InvalidOperation(format!(
+                "Message ID not found for proposal {}",
+                hex::encode(&proposal_id[..8])
+            ))
+        })?;
 
         info!(
             proposal_id = hex::encode(&proposal_id[..8]),
@@ -482,12 +478,8 @@ impl ProposalLifecycleManager {
         f1_finality_time: Duration,
         f2_finality_time: Duration,
     ) -> Duration {
-        let t_f1 = Duration::from_secs_f64(
-            f1_finality_time.as_secs_f64() * self.config.gamma_f1
-        );
-        let t_f2 = Duration::from_secs_f64(
-            f2_finality_time.as_secs_f64() * self.config.gamma_f2
-        );
+        let t_f1 = Duration::from_secs_f64(f1_finality_time.as_secs_f64() * self.config.gamma_f1);
+        let t_f2 = Duration::from_secs_f64(f2_finality_time.as_secs_f64() * self.config.gamma_f2);
         let t_min = Duration::from_secs_f64(self.config.min_timelock_secs);
 
         let t_enact = t_f1.max(t_f2).max(t_min);
@@ -642,7 +634,10 @@ impl ProposalLifecycleManager {
         if let Some(ref treasury_grant) = proposal.treasury_grant {
             if let Some(ref executor) = self.treasury_executor {
                 // Execute the grant using the current enact_epoch
-                match executor.execute_grant(treasury_grant.clone(), proposal.enact_epoch).await {
+                match executor
+                    .execute_grant(treasury_grant.clone(), proposal.enact_epoch)
+                    .await
+                {
                     Ok(_) => {
                         info!(
                             proposal_id = hex::encode(&proposal_id[..8]),
@@ -738,7 +733,12 @@ impl ProposalLifecycleManager {
                 total_credits += credits;
 
                 tracing::trace!(
-                    pubkey_prefix = format!("{:x}", &pubkey.as_bytes()[..4].iter().fold(0u32, |acc, &b| (acc << 8) | b as u32)),
+                    pubkey_prefix = format!(
+                        "{:x}",
+                        &pubkey.as_bytes()[..4]
+                            .iter()
+                            .fold(0u32, |acc, &b| (acc << 8) | b as u32)
+                    ),
                     reputation = reputation,
                     capped = capped_reputation,
                     credits = credits,
@@ -815,7 +815,12 @@ impl ProposalLifecycleManager {
             } else {
                 // Fallback: derive from public key hash for deterministic diversity
                 let pk_hash = blake3::hash(pk.as_bytes());
-                let asn = u32::from_be_bytes([pk_hash.as_bytes()[0], pk_hash.as_bytes()[1], pk_hash.as_bytes()[2], pk_hash.as_bytes()[3]]) % 65536;
+                let asn = u32::from_be_bytes([
+                    pk_hash.as_bytes()[0],
+                    pk_hash.as_bytes()[1],
+                    pk_hash.as_bytes()[2],
+                    pk_hash.as_bytes()[3],
+                ]) % 65536;
                 let region_code = (pk_hash.as_bytes()[4] % 26) as char;
                 (Some(asn), Some(format!("r{}", region_code as u8)))
             };
@@ -831,7 +836,9 @@ impl ProposalLifecycleManager {
 
         let committee = match selector
             .select_committee(
-                proposal_id.iter().fold(0u64, |acc, &b| acc.wrapping_add(b as u64)), // Use proposal_id for epoch
+                proposal_id
+                    .iter()
+                    .fold(0u64, |acc, &b| acc.wrapping_add(b as u64)), // Use proposal_id for epoch
                 &quorum_config,
                 eligible_nodes,
             )
@@ -848,7 +855,8 @@ impl ProposalLifecycleManager {
             }
         };
 
-        let committee_members: Vec<PublicKey> = committee.members.iter().map(|m| m.public_key).collect();
+        let committee_members: Vec<PublicKey> =
+            committee.members.iter().map(|m| m.public_key).collect();
 
         debug!(
             proposal_id = hex::encode(&proposal_id[..8]),
@@ -870,17 +878,16 @@ impl ProposalLifecycleManager {
         let coordinator = self.bls_coordinator.as_ref().ok_or_else(|| {
             GovernanceError::BLSCoordinatorRequired(
                 "BLS coordinator must be configured for governance receipt signatures. \
-                 Use .with_bls_coordinator() when constructing GovernanceManager."
+                 Use .with_bls_coordinator() when constructing GovernanceManager.",
             )
         })?;
 
         // Create signing request ID
-        let current_epoch = proposal_id.iter().fold(0u64, |acc, &b| acc.wrapping_add(b as u64));
-        let request_id = adic_pouw::SigningRequestId::new(
-            "gov-receipt",
-            current_epoch,
-            proposal_id,
-        );
+        let current_epoch = proposal_id
+            .iter()
+            .fold(0u64, |acc, &b| acc.wrapping_add(b as u64));
+        let request_id =
+            adic_pouw::SigningRequestId::new("gov-receipt", current_epoch, proposal_id);
 
         // Initiate signing request to committee
         match coordinator
@@ -947,7 +954,9 @@ impl ProposalLifecycleManager {
             proposal.voting_end_timestamp = timestamp;
             Ok(())
         } else {
-            Err(GovernanceError::ProposalNotFound(hex::encode(&proposal_id[..8])))
+            Err(GovernanceError::ProposalNotFound(hex::encode(
+                &proposal_id[..8],
+            )))
         }
     }
 }
@@ -968,7 +977,7 @@ mod tests {
             gamma_f2: 3.0,
             min_timelock_secs: 10.0,
             committee_size: 7,
-            bls_threshold: 5,  // 5 of 7
+            bls_threshold: 5, // 5 of 7
         }
     }
 
@@ -1269,13 +1278,15 @@ mod tests {
         //
         // Total = 10.0 + 100.0 + 316.227766 + 316.227766 = 742.455532
 
-        let expected = 100.0_f64.sqrt()
-            + 10_000.0_f64.sqrt()
-            + 100_000.0_f64.sqrt()
-            + 100_000.0_f64.sqrt(); // Participant 4 capped at Rmax
+        let expected =
+            100.0_f64.sqrt() + 10_000.0_f64.sqrt() + 100_000.0_f64.sqrt() + 100_000.0_f64.sqrt(); // Participant 4 capped at Rmax
 
-        assert!((total_credits - expected).abs() < 0.01,
-            "Expected {} credits, got {}", expected, total_credits);
+        assert!(
+            (total_credits - expected).abs() < 0.01,
+            "Expected {} credits, got {}",
+            expected,
+            total_credits
+        );
     }
 
     #[tokio::test]

@@ -253,8 +253,10 @@ pub async fn handle_storage_market_command(command: StorageMarketCommands) -> Re
             rail,
             api_url,
         } => {
-            handle_publish_intent(data_cid, size, duration, max_price, redundancy, rail, api_url)
-                .await
+            handle_publish_intent(
+                data_cid, size, duration, max_price, redundancy, rail, api_url,
+            )
+            .await
         }
 
         StorageMarketCommands::ListIntents {
@@ -265,9 +267,7 @@ pub async fn handle_storage_market_command(command: StorageMarketCommands) -> Re
             api_url,
         } => handle_list_intents(client, status, limit, offset, api_url).await,
 
-        StorageMarketCommands::GetIntent { id, api_url } => {
-            handle_get_intent(id, api_url).await
-        }
+        StorageMarketCommands::GetIntent { id, api_url } => handle_get_intent(id, api_url).await,
 
         StorageMarketCommands::AcceptIntent {
             intent_id,
@@ -371,7 +371,10 @@ async fn handle_list_intents(
     api_url: String,
 ) -> Result<()> {
     let client = Client::new();
-    let mut url = format!("{}/v1/storage/intents?limit={}&offset={}", api_url, limit, offset);
+    let mut url = format!(
+        "{}/v1/storage/intents?limit={}&offset={}",
+        api_url, limit, offset
+    );
 
     if let Some(c) = client_addr {
         url.push_str(&format!("&client={}", c));
@@ -398,7 +401,13 @@ async fn handle_list_intents(
     println!("{}", "=".repeat(120));
     println!(
         "{:<20} {:<18} {:<12} {:<12} {:<15} {:<12} {:<12}",
-        "Intent ID", "Client", "Size (bytes)", "Duration", "Max Price/Epoch", "Redundancy", "Status"
+        "Intent ID",
+        "Client",
+        "Size (bytes)",
+        "Duration",
+        "Max Price/Epoch",
+        "Redundancy",
+        "Status"
     );
     println!("{}", "=".repeat(120));
 
@@ -419,7 +428,10 @@ async fn handle_list_intents(
 }
 
 async fn handle_get_intent(id: String, api_url: String) -> Result<()> {
-    println!("✅ API endpoint available at: GET {}/v1/storage/intents/{}", api_url, id);
+    println!(
+        "✅ API endpoint available at: GET {}/v1/storage/intents/{}",
+        api_url, id
+    );
     println!("   Use curl or HTTP client to retrieve intent details");
     Ok(())
 }
@@ -611,7 +623,15 @@ async fn handle_list_deals(
     println!("{}", "=".repeat(160));
     println!(
         "{:<8} {:<18} {:<18} {:<12} {:<15} {:<18} {:<12} {:<12} {:<12}",
-        "Deal ID", "Client", "Provider", "Size (bytes)", "Price/Epoch", "Collateral", "Status", "Duration", "Start"
+        "Deal ID",
+        "Client",
+        "Provider",
+        "Size (bytes)",
+        "Price/Epoch",
+        "Collateral",
+        "Status",
+        "Duration",
+        "Start"
     );
     println!("{}", "=".repeat(160));
 
@@ -687,7 +707,10 @@ async fn handle_get_challenges(deal_id: u64, epoch: u64, api_url: String) -> Res
         .await
         .context("Failed to parse response")?;
 
-    println!("\n🎯 Challenges for Deal {} at Epoch {}:", challenges.deal_id, challenges.epoch);
+    println!(
+        "\n🎯 Challenges for Deal {} at Epoch {}:",
+        challenges.deal_id, challenges.epoch
+    );
     println!("{}", "=".repeat(60));
     println!("Challenge Indices: {:?}", challenges.challenge_indices);
     println!("Total Challenges:  {}", challenges.challenge_indices.len());
@@ -743,7 +766,10 @@ async fn handle_provider_stats(address: String, api_url: String) -> Result<()> {
     println!("Active Deals:          {}", stats.active_deals);
     println!("Completed Deals:       {}", stats.completed_deals);
     println!("Failed Deals:          {}", stats.failed_deals);
-    println!("Total Storage:         {} bytes", stats.total_storage_provided);
+    println!(
+        "Total Storage:         {} bytes",
+        stats.total_storage_provided
+    );
     println!("Total Payments:        {}", stats.total_payments_received);
 
     Ok(())

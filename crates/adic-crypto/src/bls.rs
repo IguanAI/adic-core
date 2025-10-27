@@ -22,7 +22,7 @@
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use threshold_crypto::{self as tc, SecretKeyShare, PublicKeySet, SignatureShare, Signature};
+use threshold_crypto::{self as tc, PublicKeySet, SecretKeyShare, Signature, SignatureShare};
 
 /// Domain Separation Tags per PoUW III §10.3
 pub mod dst {
@@ -134,11 +134,17 @@ impl ThresholdConfig {
         let min_threshold = (total + 1) / 2; // ⌈m/2⌉
 
         if threshold > total {
-            return Err(BLSError::InvalidThreshold { t: threshold, n: total });
+            return Err(BLSError::InvalidThreshold {
+                t: threshold,
+                n: total,
+            });
         }
 
         if threshold < min_threshold {
-            return Err(BLSError::InvalidThreshold { t: threshold, n: total });
+            return Err(BLSError::InvalidThreshold {
+                t: threshold,
+                n: total,
+            });
         }
 
         Ok(Self {
@@ -298,9 +304,7 @@ pub fn generate_threshold_keys(
     let sk_set = tc::SecretKeySet::random(config.threshold - 1, &mut rng);
     let pk_set = sk_set.public_keys();
 
-    let shares: Vec<SecretKeyShare> = (0..total)
-        .map(|i| sk_set.secret_key_share(i))
-        .collect();
+    let shares: Vec<SecretKeyShare> = (0..total).map(|i| sk_set.secret_key_share(i)).collect();
 
     Ok((pk_set, shares))
 }
@@ -375,8 +379,12 @@ mod tests {
         let message = b"test";
 
         // Same message, different DSTs should produce different signatures
-        let sig1 = signer.sign_share(&shares[0], 0, message, dst::GOV_RECEIPT).unwrap();
-        let sig2 = signer.sign_share(&shares[0], 0, message, dst::POUW_RECEIPT).unwrap();
+        let sig1 = signer
+            .sign_share(&shares[0], 0, message, dst::GOV_RECEIPT)
+            .unwrap();
+        let sig2 = signer
+            .sign_share(&shares[0], 0, message, dst::POUW_RECEIPT)
+            .unwrap();
 
         // Signatures should differ due to domain separation
         assert_ne!(sig1.signature_hex, sig2.signature_hex);
@@ -393,7 +401,11 @@ mod tests {
         let sig_shares: Vec<BLSSignatureShare> = shares[0..2]
             .iter()
             .enumerate()
-            .map(|(i, share)| signer.sign_share(share, i, message, dst::GOV_RECEIPT).unwrap())
+            .map(|(i, share)| {
+                signer
+                    .sign_share(share, i, message, dst::GOV_RECEIPT)
+                    .unwrap()
+            })
             .collect();
 
         // Should fail with insufficient shares
@@ -422,7 +434,9 @@ mod tests {
         assert!(signer.verify(&pk_set, message, dst, &agg_sig).unwrap());
 
         // Verify with wrong message should fail
-        assert!(!signer.verify(&pk_set, wrong_message, dst, &agg_sig).unwrap());
+        assert!(!signer
+            .verify(&pk_set, wrong_message, dst, &agg_sig)
+            .unwrap());
     }
 
     #[test]
@@ -444,10 +458,14 @@ mod tests {
         let agg_sig = signer.aggregate_shares(&pk_set, &sig_shares).unwrap();
 
         // Verify with correct DST should succeed
-        assert!(signer.verify(&pk_set, message, correct_dst, &agg_sig).unwrap());
+        assert!(signer
+            .verify(&pk_set, message, correct_dst, &agg_sig)
+            .unwrap());
 
         // Verify with wrong DST should fail
-        assert!(!signer.verify(&pk_set, message, wrong_dst, &agg_sig).unwrap());
+        assert!(!signer
+            .verify(&pk_set, message, wrong_dst, &agg_sig)
+            .unwrap());
     }
 
     #[test]
@@ -468,7 +486,10 @@ mod tests {
         // Should fail with duplicate share error
         let result = signer.aggregate_shares(&pk_set, &sig_shares);
         assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), BLSError::DuplicateShare { participant: 0 }));
+        assert!(matches!(
+            result.unwrap_err(),
+            BLSError::DuplicateShare { participant: 0 }
+        ));
     }
 
     #[test]
@@ -487,6 +508,8 @@ mod tests {
         assert!(signer.verify_share(&pk_set, message, dst, &share).unwrap());
 
         // Verify with wrong message should fail
-        assert!(!signer.verify_share(&pk_set, wrong_message, dst, &share).unwrap());
+        assert!(!signer
+            .verify_share(&pk_set, wrong_message, dst, &share)
+            .unwrap());
     }
 }

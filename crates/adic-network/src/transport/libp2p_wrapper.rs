@@ -24,7 +24,9 @@ pub struct LibP2PTransportWrapper {
 
 impl LibP2PTransportWrapper {
     pub fn new(keypair: &Keypair) -> Result<Self> {
-        tracing::debug!("LibP2PTransportWrapper::new - Creating minimal wrapper (transport disabled)");
+        tracing::debug!(
+            "LibP2PTransportWrapper::new - Creating minimal wrapper (transport disabled)"
+        );
         let peer_id = PeerId::from(keypair.public());
         tracing::debug!("LibP2PTransportWrapper::new - PeerId created: {}", peer_id);
 

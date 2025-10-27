@@ -11,7 +11,9 @@ use adic_consensus::ReputationTracker;
 use adic_crypto::{Keypair, ThresholdConfig};
 use adic_network::protocol::dkg::{DKGConfig, DKGMessage, DKGProtocol};
 use adic_network::protocol::gossip::{GossipConfig, GossipProtocol};
-use adic_pouw::{BLSCoordinator, BLSCoordinatorConfig, DKGManager, DKGOrchestrator, DKGOrchestratorConfig};
+use adic_pouw::{
+    BLSCoordinator, BLSCoordinatorConfig, DKGManager, DKGOrchestrator, DKGOrchestratorConfig,
+};
 use adic_types::PublicKey;
 use libp2p::PeerId;
 use std::sync::Arc;
@@ -41,12 +43,14 @@ impl TestNode {
 
         // Create gossip protocol
         let gossip_config = GossipConfig::default();
-        let gossip = Arc::new(
-            GossipProtocol::new(&libp2p_keypair, gossip_config).expect("Gossip creation"),
-        );
+        let gossip =
+            Arc::new(GossipProtocol::new(&libp2p_keypair, gossip_config).expect("Gossip creation"));
 
         // Subscribe to DKG topics
-        gossip.subscribe("adic/dkg").await.expect("Subscribe to global DKG topic");
+        gossip
+            .subscribe("adic/dkg")
+            .await
+            .expect("Subscribe to global DKG topic");
 
         // Create DKG protocol
         let dkg_config = DKGConfig::default();
@@ -128,15 +132,14 @@ impl TestNode {
     }
 
     /// Simulate handle_dkg_message (simplified version)
-    async fn handle_dkg_message(
-        &self,
-        dkg_msg: DKGMessage,
-        from_peer: PeerId,
-    ) -> Vec<DKGMessage> {
+    async fn handle_dkg_message(&self, dkg_msg: DKGMessage, from_peer: PeerId) -> Vec<DKGMessage> {
         let mut outgoing = Vec::new();
 
         match dkg_msg {
-            DKGMessage::Commitment { epoch_id, commitment } => {
+            DKGMessage::Commitment {
+                epoch_id,
+                commitment,
+            } => {
                 match self
                     .dkg_orchestrator
                     .handle_commitment(epoch_id, commitment.clone(), from_peer)
@@ -148,8 +151,10 @@ impl TestNode {
                         outgoing.extend(msgs.into_iter().map(|(_, msg)| msg));
                     }
                     Err(e) => {
-                        eprintln!("  ❌ Node {} error handling commitment from participant {}: {}",
-                            self.node_id, commitment.participant_id, e);
+                        eprintln!(
+                            "  ❌ Node {} error handling commitment from participant {}: {}",
+                            self.node_id, commitment.participant_id, e
+                        );
                     }
                 }
             }
@@ -246,7 +251,11 @@ impl TestNetwork {
     }
 
     /// Simulate broadcast of DKG messages via gossip (non-recursive)
-    async fn broadcast_and_collect(&self, from_node_id: usize, messages: Vec<DKGMessage>) -> Vec<(usize, Vec<DKGMessage>)> {
+    async fn broadcast_and_collect(
+        &self,
+        from_node_id: usize,
+        messages: Vec<DKGMessage>,
+    ) -> Vec<(usize, Vec<DKGMessage>)> {
         if messages.is_empty() {
             return Vec::new();
         }
@@ -279,7 +288,10 @@ impl TestNetwork {
     }
 
     /// Process one round of messages for all queued responses
-    async fn process_round(&self, pending: Vec<(usize, Vec<DKGMessage>)>) -> Vec<(usize, Vec<DKGMessage>)> {
+    async fn process_round(
+        &self,
+        pending: Vec<(usize, Vec<DKGMessage>)>,
+    ) -> Vec<(usize, Vec<DKGMessage>)> {
         let mut next_round = Vec::new();
 
         for (from_node_id, messages) in pending {
@@ -301,7 +313,10 @@ async fn test_epoch_based_dkg_ceremony_3_nodes() {
     let epoch_id = 1;
 
     // Create test network
-    println!("\n📡 Setting up test network with {} nodes...", committee_size);
+    println!(
+        "\n📡 Setting up test network with {} nodes...",
+        committee_size
+    );
     let network = TestNetwork::new(committee_size, threshold).await;
     println!("  ✅ Network setup complete");
 
@@ -399,7 +414,10 @@ async fn test_epoch_transition_with_reputation_based_committee() {
     let committee_members = network.get_committee_members().await;
 
     // Initiate DKG on epoch transition
-    println!("\n📅 Epoch {} transition: Initiating DKG ceremonies...", epoch_id);
+    println!(
+        "\n📅 Epoch {} transition: Initiating DKG ceremonies...",
+        epoch_id
+    );
 
     // All nodes initiate simultaneously
     let mut all_messages = Vec::new();

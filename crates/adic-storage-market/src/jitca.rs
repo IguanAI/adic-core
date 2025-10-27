@@ -9,10 +9,7 @@
 //! - Deal parameters satisfy market constraints
 
 use crate::error::{Result, StorageMarketError};
-use crate::types::{
-    Hash, ProviderAcceptance, StorageDeal, StorageDealIntent,
-    StorageDealStatus,
-};
+use crate::types::{Hash, ProviderAcceptance, StorageDeal, StorageDealIntent, StorageDealStatus};
 use adic_economics::{AccountAddress, AdicAmount, BalanceManager};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -36,9 +33,9 @@ pub struct JitcaConfig {
 impl Default for JitcaConfig {
     fn default() -> Self {
         Self {
-            min_collateral_ratio: 1.0, // 1:1 collateral
+            min_collateral_ratio: 1.0,   // 1:1 collateral
             max_compilation_window: 100, // 100 epochs
-            activation_deadline: 50, // 50 epochs
+            activation_deadline: 50,     // 50 epochs
             require_f1_finality: true,
         }
     }
@@ -120,7 +117,10 @@ impl JitcaCompiler {
         deal.transition_to(StorageDealStatus::PendingActivation)?;
 
         // 10. Store the deal
-        self.deals.write().await.insert(intent.intent_id, deal.clone());
+        self.deals
+            .write()
+            .await
+            .insert(intent.intent_id, deal.clone());
 
         Ok(deal)
     }
@@ -202,9 +202,9 @@ impl JitcaCompiler {
     ) -> Result<AdicAmount> {
         let price_base = acceptance.offered_price_per_epoch.to_base_units();
         let duration = intent.duration_epochs;
-        let total_base = price_base.checked_mul(duration).ok_or_else(|| {
-            StorageMarketError::Other("Payment calculation overflow".to_string())
-        })?;
+        let total_base = price_base
+            .checked_mul(duration)
+            .ok_or_else(|| StorageMarketError::Other("Payment calculation overflow".to_string()))?;
         Ok(AdicAmount::from_base_units(total_base))
     }
 
@@ -216,11 +216,7 @@ impl JitcaCompiler {
     }
 
     /// Lock client payment in escrow
-    async fn lock_client_payment(
-        &self,
-        client: AccountAddress,
-        amount: AdicAmount,
-    ) -> Result<()> {
+    async fn lock_client_payment(&self, client: AccountAddress, amount: AdicAmount) -> Result<()> {
         self.balance_manager
             .debit(client, amount)
             .await
@@ -253,11 +249,7 @@ impl JitcaCompiler {
     }
 
     /// Activate a compiled deal (provider confirms data receipt)
-    pub async fn activate_deal(
-        &self,
-        deal_id: u64,
-        current_epoch: u64,
-    ) -> Result<()> {
+    pub async fn activate_deal(&self, deal_id: u64, current_epoch: u64) -> Result<()> {
         let mut deals = self.deals.write().await;
 
         // Find the deal by ID
@@ -364,11 +356,11 @@ mod tests {
 
         let mut intent = StorageDealIntent::new(
             AccountAddress::from_bytes([1u8; 32]),
-            [0u8; 32],   // data_cid
-            1024 * 1024, // 1 MB data_size
-            100,         // 100 epochs duration
+            [0u8; 32],                  // data_cid
+            1024 * 1024,                // 1 MB data_size
+            100,                        // 100 epochs duration
             AdicAmount::from_adic(1.0), // max price per epoch
-            1,           // required redundancy
+            1,                          // required redundancy
             vec![SettlementRail::AdicNative],
         );
         intent.finality_status = FinalityStatus::F1Complete {
@@ -386,9 +378,9 @@ mod tests {
         let mut acceptance = ProviderAcceptance::new(
             intent.intent_id,
             AccountAddress::from_bytes([2u8; 32]),
-            AdicAmount::from_adic(0.5), // offered price per epoch
+            AdicAmount::from_adic(0.5),  // offered price per epoch
             AdicAmount::from_adic(50.0), // collateral commitment
-            80.0, // provider reputation
+            80.0,                        // provider reputation
         );
         acceptance.finality_status = FinalityStatus::F1Complete {
             k: 3,

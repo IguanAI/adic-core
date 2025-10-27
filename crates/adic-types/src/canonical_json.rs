@@ -141,7 +141,7 @@ pub fn parse_and_verify_hash(json: &str, expected_hash: &[u8; 32]) -> Result<Val
 
     if computed_hash != *expected_hash {
         return Err(CanonicalJsonError::InvalidStructure(
-            "Hash mismatch".to_string()
+            "Hash mismatch".to_string(),
         ));
     }
 
@@ -276,7 +276,7 @@ mod tests {
 
         let value = json!({
             "integer": 42,
-            "float": 3.14159,
+            "float": 3.5,
             "zero": 0,
         });
 
@@ -287,7 +287,7 @@ mod tests {
         assert!(canonical.contains(r#""zero":0"#));
 
         // Floats should maintain precision
-        assert!(canonical.contains(r#""float":3.14159"#));
+        assert!(canonical.contains(r#""float":3.5"#));
     }
 
     #[test]

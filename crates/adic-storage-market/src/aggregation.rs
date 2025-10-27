@@ -17,7 +17,7 @@
 //! 2. **CheckpointProof**: Periodic checkpoint (every 1000 epochs)
 
 use crate::error::{Result, StorageMarketError};
-use crate::types::{FinalityStatus, Hash, MessageHash, MerkleProof};
+use crate::types::{FinalityStatus, Hash, MerkleProof, MessageHash};
 use adic_economics::types::{AccountAddress, AdicAmount};
 use adic_types::Signature;
 use serde::{Deserialize, Serialize};
@@ -335,13 +335,11 @@ impl AggregationManager {
         }
 
         if proofs.len() < self.config.min_batch_size {
-            return Err(StorageMarketError::InvalidMessage(
-                format!(
-                    "Not enough proofs for batch: {} < {}",
-                    proofs.len(),
-                    self.config.min_batch_size
-                ),
-            ));
+            return Err(StorageMarketError::InvalidMessage(format!(
+                "Not enough proofs for batch: {} < {}",
+                proofs.len(),
+                self.config.min_batch_size
+            )));
         }
 
         // Extract deal IDs
@@ -350,7 +348,10 @@ impl AggregationManager {
         let batch = BatchedStorageProof::new(provider, deal_ids, epoch_range, proofs);
 
         // Store batch
-        self.batched_proofs.write().await.insert(batch.batch_id, batch.clone());
+        self.batched_proofs
+            .write()
+            .await
+            .insert(batch.batch_id, batch.clone());
 
         info!(
             "Created batched proof {} with {} proofs ({:.1}% savings)",
@@ -372,13 +373,11 @@ impl AggregationManager {
         }
 
         if batch.individual_proofs.len() > self.config.max_proofs_per_batch {
-            return Err(StorageMarketError::InvalidMessage(
-                format!(
-                    "Batch size {} exceeds maximum {}",
-                    batch.individual_proofs.len(),
-                    self.config.max_proofs_per_batch
-                ),
-            ));
+            return Err(StorageMarketError::InvalidMessage(format!(
+                "Batch size {} exceeds maximum {}",
+                batch.individual_proofs.len(),
+                self.config.max_proofs_per_batch
+            )));
         }
 
         // Verify aggregate root
@@ -392,10 +391,7 @@ impl AggregationManager {
         let batch_id = batch.batch_id;
         self.batched_proofs.write().await.insert(batch_id, batch);
 
-        info!(
-            "Submitted batched proof {}",
-            hex::encode(&batch_id[..8])
-        );
+        info!("Submitted batched proof {}", hex::encode(&batch_id[..8]));
 
         Ok(batch_id)
     }
@@ -416,7 +412,10 @@ impl AggregationManager {
 
         let checkpoint = CheckpointProof::new(deal_id, provider, checkpoint_epoch, merkle_roots);
 
-        self.checkpoints.write().await.insert(checkpoint.checkpoint_id, checkpoint.clone());
+        self.checkpoints
+            .write()
+            .await
+            .insert(checkpoint.checkpoint_id, checkpoint.clone());
 
         info!(
             "Created checkpoint {} for deal {} ({:.1}% savings)",
@@ -447,7 +446,10 @@ impl AggregationManager {
         }
 
         let checkpoint_id = checkpoint.checkpoint_id;
-        self.checkpoints.write().await.insert(checkpoint_id, checkpoint);
+        self.checkpoints
+            .write()
+            .await
+            .insert(checkpoint_id, checkpoint);
 
         info!(
             "Submitted checkpoint proof {}",
@@ -515,13 +517,11 @@ mod tests {
             deal_id,
             epoch,
             challenge_indices: vec![0, 1, 2],
-            merkle_proofs: vec![
-                MerkleProof {
-                    chunk_index: 0,
-                    chunk_data: vec![1, 2, 3],
-                    sibling_hashes: vec![[4u8; 32], [5u8; 32]],
-                },
-            ],
+            merkle_proofs: vec![MerkleProof {
+                chunk_index: 0,
+                chunk_data: vec![1, 2, 3],
+                sibling_hashes: vec![[4u8; 32], [5u8; 32]],
+            }],
         }
     }
 
@@ -599,12 +599,8 @@ mod tests {
         let manager = AggregationManager::new(AggregationConfig::default());
 
         // Empty checkpoint should fail
-        let checkpoint = CheckpointProof::new(
-            1,
-            AccountAddress::from_bytes([1u8; 32]),
-            1000,
-            vec![],
-        );
+        let checkpoint =
+            CheckpointProof::new(1, AccountAddress::from_bytes([1u8; 32]), 1000, vec![]);
         assert!(manager.submit_checkpoint(checkpoint).await.is_err());
     }
 }

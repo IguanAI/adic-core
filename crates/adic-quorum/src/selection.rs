@@ -1,5 +1,5 @@
 use crate::{
-    diversity::{DiversityCaps, enforce_diversity_caps},
+    diversity::{enforce_diversity_caps, DiversityCaps},
     QuorumConfig, QuorumError, QuorumMember, QuorumResult, Result,
 };
 use adic_consensus::ReputationTracker;
@@ -32,10 +32,7 @@ pub struct QuorumSelector {
 }
 
 impl QuorumSelector {
-    pub fn new(
-        vrf_service: Arc<VRFService>,
-        reputation_tracker: Arc<ReputationTracker>,
-    ) -> Self {
+    pub fn new(vrf_service: Arc<VRFService>, reputation_tracker: Arc<ReputationTracker>) -> Self {
         Self {
             vrf_service,
             reputation_tracker,
@@ -87,20 +84,22 @@ impl QuorumSelector {
         );
 
         // Get canonical randomness for epoch
-        let _r_k = self
-            .vrf_service
-            .get_canonical_randomness(epoch)
-            .await?;
+        let _r_k = self.vrf_service.get_canonical_randomness(epoch).await?;
 
         // Step 1: Compute VRF scores per axis for each node
         let mut all_members = Vec::new();
         let mut axes_coverage = vec![0; config.num_axes];
 
+        #[allow(clippy::needless_range_loop)]
         for axis_j in 0..config.num_axes {
             let mut axis_members = Vec::new();
 
             for node in &eligible {
-                let axis_ball = node.axis_balls.get(axis_j).map(|b| b.as_slice()).unwrap_or(&[]);
+                let axis_ball = node
+                    .axis_balls
+                    .get(axis_j)
+                    .map(|b| b.as_slice())
+                    .unwrap_or(&[]);
 
                 // Compute VRF score: y_{u,j} := VRF(R_k || domain || axis_id=j || axis_ball)
                 let vrf_score = self
@@ -156,10 +155,7 @@ impl QuorumSelector {
         let capped_members = enforce_diversity_caps(unique_members, &caps)?;
 
         // Step 5: Limit to total size
-        let final_members: Vec<_> = capped_members
-            .into_iter()
-            .take(config.total_size)
-            .collect();
+        let final_members: Vec<_> = capped_members.into_iter().take(config.total_size).collect();
 
         if final_members.len() < config.total_size {
             debug!(
@@ -220,10 +216,7 @@ mod tests {
     #[tokio::test]
     async fn test_quorum_selection() {
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let vrf_service = Arc::new(VRFService::new(
-            VRFConfig::default(),
-            rep_tracker.clone(),
-        ));
+        let vrf_service = Arc::new(VRFService::new(VRFConfig::default(), rep_tracker.clone()));
         let selector = QuorumSelector::new(vrf_service.clone(), rep_tracker.clone());
 
         // Create eligible nodes
@@ -284,10 +277,10 @@ mod tests {
         // Uniqueness of members
         use std::collections::HashSet;
         let mut seen = HashSet::new();
-        assert!(result
-            .members
-            .iter()
-            .all(|m| seen.insert(m.public_key)), "Members must be unique");
+        assert!(
+            result.members.iter().all(|m| seen.insert(m.public_key)),
+            "Members must be unique"
+        );
 
         // Diversity caps: count by ASN and region
         let mut asn_counts = std::collections::HashMap::new();

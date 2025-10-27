@@ -153,10 +153,16 @@ impl MessagePipeline {
 
         Self {
             // Allocate priority queues - total capacity split among priority levels
-            critical_queue: Arc::new(RwLock::new(VecDeque::with_capacity(config.priority_queue_size / 4))),
-            high_queue: Arc::new(RwLock::new(VecDeque::with_capacity(config.priority_queue_size / 4))),
+            critical_queue: Arc::new(RwLock::new(VecDeque::with_capacity(
+                config.priority_queue_size / 4,
+            ))),
+            high_queue: Arc::new(RwLock::new(VecDeque::with_capacity(
+                config.priority_queue_size / 4,
+            ))),
             normal_queue: Arc::new(RwLock::new(VecDeque::with_capacity(config.max_queue_size))),
-            low_queue: Arc::new(RwLock::new(VecDeque::with_capacity(config.priority_queue_size / 2))),
+            low_queue: Arc::new(RwLock::new(VecDeque::with_capacity(
+                config.priority_queue_size / 2,
+            ))),
             rate_limiter: Arc::new(RateLimiter::new(
                 config.rate_limit_per_peer,
                 config.rate_limit_window,
@@ -229,10 +235,9 @@ impl MessagePipeline {
         stats.messages_received += 1;
         stats.queue_depth = self.normal_queue.read().await.len();
         // Priority queue depth is now the sum of critical + high + low queues
-        stats.priority_queue_depth =
-            self.critical_queue.read().await.len() +
-            self.high_queue.read().await.len() +
-            self.low_queue.read().await.len();
+        stats.priority_queue_depth = self.critical_queue.read().await.len()
+            + self.high_queue.read().await.len()
+            + self.low_queue.read().await.len();
 
         self.event_sender
             .send(PipelineEvent::MessageQueued(message.id, priority))
@@ -580,7 +585,8 @@ mod tests {
         let high_priority_msg = AdicMessage::new(
             vec![],
             AdicFeatures::new(vec![]),
-            AdicMeta::new(chrono::Utc::now()).with_conflict(ConflictId::new("test-conflict".to_string())),
+            AdicMeta::new(chrono::Utc::now())
+                .with_conflict(ConflictId::new("test-conflict".to_string())),
             PublicKey::from_bytes([0; 32]),
             vec![],
         );
@@ -596,7 +602,10 @@ mod tests {
 
         let peer = PeerId::random();
         pipeline.submit_message(normal_msg, peer).await.unwrap();
-        pipeline.submit_message(high_priority_msg, peer).await.unwrap();
+        pipeline
+            .submit_message(high_priority_msg, peer)
+            .await
+            .unwrap();
 
         let stats = pipeline.get_stats().await;
         assert_eq!(stats.messages_received, 2);

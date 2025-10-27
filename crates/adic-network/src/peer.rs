@@ -498,7 +498,10 @@ impl PeerManager {
 
         // For now, accept based on deposit verification only
         // This is safe because this function is not used in the production network flow
-        debug!("Handshake with peer {} (deposit-only verification)", peer_id);
+        debug!(
+            "Handshake with peer {} (deposit-only verification)",
+            peer_id
+        );
         Ok(true)
     }
 

@@ -89,18 +89,15 @@ impl DKGManager {
     /// Must be called once per ceremony to initialize our polynomial.
     pub async fn generate_commitment(&self, epoch_id: u64) -> Result<DKGCommitment> {
         let mut ceremonies = self.active_ceremonies.write().await;
-        let ceremony = ceremonies
-            .get_mut(&epoch_id)
-            .ok_or_else(|| PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id)))?;
+        let ceremony = ceremonies.get_mut(&epoch_id).ok_or_else(|| {
+            PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id))
+        })?;
 
         let commitment = ceremony
             .generate_commitment()
             .map_err(|e| PoUWError::BLSError(e))?;
 
-        info!(
-            epoch_id = epoch_id,
-            "Generated Feldman VSS commitment"
-        );
+        info!(epoch_id = epoch_id, "Generated Feldman VSS commitment");
 
         Ok(commitment)
     }
@@ -108,18 +105,15 @@ impl DKGManager {
     /// Add a commitment from another participant
     pub async fn add_commitment(&self, epoch_id: u64, commitment: DKGCommitment) -> Result<()> {
         let mut ceremonies = self.active_ceremonies.write().await;
-        let ceremony = ceremonies
-            .get_mut(&epoch_id)
-            .ok_or_else(|| PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id)))?;
+        let ceremony = ceremonies.get_mut(&epoch_id).ok_or_else(|| {
+            PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id))
+        })?;
 
         ceremony
             .add_commitment(commitment)
             .map_err(|e| PoUWError::BLSError(e))?;
 
-        debug!(
-            epoch_id = epoch_id,
-            "Received commitment"
-        );
+        debug!(epoch_id = epoch_id, "Received commitment");
 
         Ok(())
     }
@@ -127,9 +121,9 @@ impl DKGManager {
     /// Generate shares to send to other participants
     pub async fn generate_shares(&self, epoch_id: u64) -> Result<Vec<DKGShare>> {
         let ceremonies = self.active_ceremonies.read().await;
-        let ceremony = ceremonies
-            .get(&epoch_id)
-            .ok_or_else(|| PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id)))?;
+        let ceremony = ceremonies.get(&epoch_id).ok_or_else(|| {
+            PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id))
+        })?;
 
         ceremony
             .generate_shares()
@@ -142,12 +136,14 @@ impl DKGManager {
     /// Invalid shares are rejected before being stored.
     pub async fn add_share(&self, epoch_id: u64, share: DKGShare) -> Result<()> {
         let mut ceremonies = self.active_ceremonies.write().await;
-        let ceremony = ceremonies
-            .get_mut(&epoch_id)
-            .ok_or_else(|| PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id)))?;
+        let ceremony = ceremonies.get_mut(&epoch_id).ok_or_else(|| {
+            PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id))
+        })?;
 
         // This performs Feldman VSS verification
-        ceremony.add_share(share.clone()).map_err(|e| PoUWError::BLSError(e))?;
+        ceremony
+            .add_share(share.clone())
+            .map_err(|e| PoUWError::BLSError(e))?;
 
         debug!(
             epoch_id = epoch_id,
@@ -162,9 +158,9 @@ impl DKGManager {
     /// Finalize the ceremony and store the results
     pub async fn finalize_ceremony(&self, epoch_id: u64) -> Result<PublicKeySet> {
         let mut ceremonies = self.active_ceremonies.write().await;
-        let ceremony = ceremonies
-            .get_mut(&epoch_id)
-            .ok_or_else(|| PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id)))?;
+        let ceremony = ceremonies.get_mut(&epoch_id).ok_or_else(|| {
+            PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id))
+        })?;
 
         let result = ceremony.finalize().map_err(|e| PoUWError::BLSError(e))?;
 
@@ -193,9 +189,7 @@ impl DKGManager {
         pk_sets
             .get(&epoch_id)
             .cloned()
-            .ok_or_else(|| {
-                PoUWError::Other(format!("No PublicKeySet for epoch {}", epoch_id))
-            })
+            .ok_or_else(|| PoUWError::Other(format!("No PublicKeySet for epoch {}", epoch_id)))
     }
 
     /// Get our secret key share for an epoch
@@ -204,9 +198,7 @@ impl DKGManager {
         shares
             .get(&epoch_id)
             .cloned()
-            .ok_or_else(|| {
-                PoUWError::Other(format!("No secret share for epoch {}", epoch_id))
-            })
+            .ok_or_else(|| PoUWError::Other(format!("No secret share for epoch {}", epoch_id)))
     }
 
     /// Check if DKG is complete for an epoch
@@ -217,9 +209,9 @@ impl DKGManager {
     /// Get the state of an active ceremony
     pub async fn get_ceremony_state(&self, epoch_id: u64) -> Result<DKGState> {
         let ceremonies = self.active_ceremonies.read().await;
-        let ceremony = ceremonies
-            .get(&epoch_id)
-            .ok_or_else(|| PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id)))?;
+        let ceremony = ceremonies.get(&epoch_id).ok_or_else(|| {
+            PoUWError::Other(format!("No active ceremony for epoch {}", epoch_id))
+        })?;
 
         Ok(ceremony.state().clone())
     }

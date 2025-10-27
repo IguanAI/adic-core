@@ -7,7 +7,10 @@
 //!
 //! Run with: cargo bench --package adic-types --bench canonical_json_bench
 
-use adic_types::{canonical_hash, to_canonical_json, verify_canonical_match, AdicFeatures, AdicMessage, AdicMeta, MessageId, PublicKey};
+use adic_types::{
+    canonical_hash, to_canonical_json, verify_canonical_match, AdicFeatures, AdicMessage, AdicMeta,
+    MessageId, PublicKey,
+};
 use chrono::Utc;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use serde::Serialize;

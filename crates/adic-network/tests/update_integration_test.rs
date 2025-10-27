@@ -48,7 +48,10 @@ mod update_tests {
             UpdateProtocol::new(config, temp_dir.path().to_path_buf(), peer_id).unwrap();
         // Protocol initialized successfully: assert initial state reasonable
         let all_versions = protocol.get_all_peer_versions().await;
-        assert!(all_versions.is_empty(), "No versions should be tracked initially");
+        assert!(
+            all_versions.is_empty(),
+            "No versions should be tracked initially"
+        );
     }
 
     #[tokio::test]
@@ -161,7 +164,10 @@ mod update_tests {
         })
         .await
         .unwrap_or(false);
-        assert!(got_chunk_event, "Should receive ChunkDownloadCompleted event");
+        assert!(
+            got_chunk_event,
+            "Should receive ChunkDownloadCompleted event"
+        );
     }
 
     #[tokio::test]

@@ -106,19 +106,13 @@ impl StorageMarketCoordinator {
         // Publish intent through intent manager
         let intent_id = self.intent_manager.publish_intent(intent).await?;
 
-        tracing::info!(
-            "Intent published: {}",
-            hex::encode(&intent_id)
-        );
+        tracing::info!("Intent published: {}", hex::encode(&intent_id));
 
         Ok(intent_id)
     }
 
     /// Provider submits an acceptance for an intent
-    pub async fn submit_acceptance(
-        &self,
-        acceptance: ProviderAcceptance,
-    ) -> Result<[u8; 32]> {
+    pub async fn submit_acceptance(&self, acceptance: ProviderAcceptance) -> Result<[u8; 32]> {
         // Validate provider has sufficient collateral
         let balance = self
             .balance_manager
@@ -134,15 +128,9 @@ impl StorageMarketCoordinator {
         }
 
         // Submit acceptance through intent manager
-        let acceptance_id = self
-            .intent_manager
-            .submit_acceptance(acceptance)
-            .await?;
+        let acceptance_id = self.intent_manager.submit_acceptance(acceptance).await?;
 
-        tracing::info!(
-            "Acceptance submitted: {}",
-            hex::encode(&acceptance_id)
-        );
+        tracing::info!("Acceptance submitted: {}", hex::encode(&acceptance_id));
 
         Ok(acceptance_id)
     }
@@ -161,10 +149,7 @@ impl StorageMarketCoordinator {
             .get_intent(intent_id)
             .await
             .ok_or_else(|| {
-                StorageMarketError::Other(format!(
-                    "Intent not found: {}",
-                    hex::encode(intent_id)
-                ))
+                StorageMarketError::Other(format!("Intent not found: {}", hex::encode(intent_id)))
             })?;
 
         // Get the finalized acceptance
@@ -201,18 +186,14 @@ impl StorageMarketCoordinator {
     }
 
     /// Provider activates a deal after receiving data
-    pub async fn activate_deal(
-        &self,
-        deal_id: u64,
-        activation: DealActivation,
-    ) -> Result<()> {
+    pub async fn activate_deal(&self, deal_id: u64, activation: DealActivation) -> Result<()> {
         let current_epoch = self.get_current_epoch().await;
 
         // Get the deal
         let mut deals = self.active_deals.write().await;
-        let deal = deals.get_mut(&deal_id).ok_or_else(|| {
-            StorageMarketError::DealNotFound(deal_id.to_string())
-        })?;
+        let deal = deals
+            .get_mut(&deal_id)
+            .ok_or_else(|| StorageMarketError::DealNotFound(deal_id.to_string()))?;
 
         // Verify deal is in correct state
         if deal.status != StorageDealStatus::PendingActivation {
@@ -238,11 +219,7 @@ impl StorageMarketCoordinator {
             deal.start_epoch = Some(current_epoch);
         }
 
-        tracing::info!(
-            "Deal activated: {} at epoch {}",
-            deal_id,
-            current_epoch
-        );
+        tracing::info!("Deal activated: {} at epoch {}", deal_id, current_epoch);
 
         Ok(())
     }
@@ -253,9 +230,9 @@ impl StorageMarketCoordinator {
 
         // Get the deal
         let mut deals = self.active_deals.write().await;
-        let deal = deals.get_mut(&proof.deal_id).ok_or_else(|| {
-            StorageMarketError::DealNotFound(proof.deal_id.to_string())
-        })?;
+        let deal = deals
+            .get_mut(&proof.deal_id)
+            .ok_or_else(|| StorageMarketError::DealNotFound(proof.deal_id.to_string()))?;
 
         // Verify deal is active
         if deal.status != StorageDealStatus::Active {
@@ -307,11 +284,7 @@ impl StorageMarketCoordinator {
                     .check_missed_proofs(deal, current_epoch)
                     .await
                 {
-                    tracing::warn!(
-                        "Deal {} check failed: {}",
-                        deal_id,
-                        e
-                    );
+                    tracing::warn!("Deal {} check failed: {}", deal_id, e);
                 }
 
                 // If deal was slashed, track it
@@ -338,20 +311,16 @@ impl StorageMarketCoordinator {
         let current_epoch = self.get_current_epoch().await;
 
         let mut deals = self.active_deals.write().await;
-        let deal = deals.get_mut(&deal_id).ok_or_else(|| {
-            StorageMarketError::DealNotFound(deal_id.to_string())
-        })?;
+        let deal = deals
+            .get_mut(&deal_id)
+            .ok_or_else(|| StorageMarketError::DealNotFound(deal_id.to_string()))?;
 
         // Complete through proof manager
         self.proof_manager
             .complete_deal(deal, current_epoch)
             .await?;
 
-        tracing::info!(
-            "Deal completed: {} at epoch {}",
-            deal_id,
-            current_epoch
-        );
+        tracing::info!("Deal completed: {} at epoch {}", deal_id, current_epoch);
 
         Ok(())
     }
@@ -424,7 +393,9 @@ impl StorageMarketCoordinator {
 
     /// Get the number of acceptances for a given provider
     pub async fn get_provider_acceptance_count(&self, provider: AccountAddress) -> usize {
-        self.intent_manager.get_provider_acceptance_count(provider).await
+        self.intent_manager
+            .get_provider_acceptance_count(provider)
+            .await
     }
 
     /// Get the number of intents for a given client
@@ -527,13 +498,8 @@ mod tests {
             balance_manager.clone(),
         ));
 
-        let challenge_manager = Arc::new(ChallengeWindowManager::new(
-            ChallengeConfig::default(),
-        ));
-        let vrf_service = Arc::new(VRFService::new(
-            Default::default(),
-            rep_tracker,
-        ));
+        let challenge_manager = Arc::new(ChallengeWindowManager::new(ChallengeConfig::default()));
+        let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker));
 
         let proof_manager = Arc::new(ProofCycleManager::new_for_testing(
             ProofCycleConfig::default(),

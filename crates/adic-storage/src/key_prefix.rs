@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn test_prefix_uniqueness() {
         // Ensure all prefixes are unique (no collisions)
-        let prefixes = vec![
+        let prefixes = [
             *PREFIX_MSG,
             *PREFIX_PC,
             *PREFIX_CP,
@@ -128,11 +128,11 @@ mod tests {
 
     #[test]
     fn test_prefix_decoder() {
-        assert_eq!(prefix_name(&*PREFIX_MSG), Some("msg"));
-        assert_eq!(prefix_name(&*PREFIX_PC), Some("pc"));
-        assert_eq!(prefix_name(&*PREFIX_TIP), Some("tip"));
-        assert_eq!(prefix_name(&*PREFIX_META), Some("meta"));
-        assert_eq!(prefix_name(&*PREFIX_FIN_ART), Some("fin_art"));
+        assert_eq!(prefix_name(&PREFIX_MSG), Some("msg"));
+        assert_eq!(prefix_name(&PREFIX_PC), Some("pc"));
+        assert_eq!(prefix_name(&PREFIX_TIP), Some("tip"));
+        assert_eq!(prefix_name(&PREFIX_META), Some("meta"));
+        assert_eq!(prefix_name(&PREFIX_FIN_ART), Some("fin_art"));
 
         // Unknown prefix
         let unknown = [0xFF; PREFIX_LEN];

@@ -2,8 +2,8 @@ pub mod axis_overlay;
 pub mod binary_store;
 pub mod checkpoint_sync;
 pub mod consensus;
-pub mod dkg;
 pub mod discovery;
+pub mod dkg;
 pub mod dns_seeds;
 pub mod gossip;
 pub mod governance;
@@ -20,8 +20,8 @@ pub use checkpoint_sync::{
     DivergenceInfo,
 };
 pub use consensus::{ConsensusConfig, ConsensusMessage, ConsensusProtocol};
-pub use dkg::{CeremonyStatus, DKGConfig, DKGMessage, DKGProtocol};
 pub use discovery::{DiscoveryConfig, DiscoveryMessage, DiscoveryProtocol};
+pub use dkg::{CeremonyStatus, DKGConfig, DKGMessage, DKGProtocol};
 pub use dns_seeds::{DnsSeedConfig, DnsSeedDiscovery};
 pub use gossip::{GossipConfig, GossipMessage, GossipProtocol};
 pub use governance::{GovernanceConfig, GovernanceEvent, GovernanceMessage, GovernanceProtocol};

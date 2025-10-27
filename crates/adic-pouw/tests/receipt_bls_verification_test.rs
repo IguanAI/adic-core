@@ -45,8 +45,8 @@ fn create_mock_receipt(epoch: u64, accepted_count: usize) -> PoUWReceipt {
         prev_receipt_hash: [0u8; 32],
         accepted,
         rejected: vec![],
-        agg_pk: vec![],  // Empty - no signature
-        sig_qk: None,    // No signature
+        agg_pk: vec![], // Empty - no signature
+        sig_qk: None,   // No signature
     }
 }
 
@@ -110,8 +110,14 @@ async fn test_receipt_without_bls_signature() {
     // Validate - should succeed (no enforcement)
     let result = validator.validate_receipt(&receipt, 100).await;
 
-    assert!(result.is_valid, "Receipt should be valid without BLS enforcement");
-    assert_eq!(result.validation_status, adic_pouw::receipt_validator::ValidationStatus::PendingChallenge);
+    assert!(
+        result.is_valid,
+        "Receipt should be valid without BLS enforcement"
+    );
+    assert_eq!(
+        result.validation_status,
+        adic_pouw::receipt_validator::ValidationStatus::PendingChallenge
+    );
 
     println!("✅ Receipt validation succeeds without BLS signature (no enforcement)");
 }
@@ -120,15 +126,15 @@ async fn test_receipt_without_bls_signature() {
 async fn test_receipt_with_valid_bls_signature() {
     // Setup BLS infrastructure
     let threshold_config = ThresholdConfig::new(10, 7).expect("Valid threshold config");
-    let (pub_key_set, secret_keys) = adic_crypto::generate_threshold_keys(10, 7)
-        .expect("Key generation should succeed");
+    let (pub_key_set, secret_keys) =
+        adic_crypto::generate_threshold_keys(10, 7).expect("Key generation should succeed");
 
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
 
     // Create validator with BLS verification
     let adjudicator = create_test_adjudicator();
-    let validator = ReceiptValidator::new(adjudicator, 10)
-        .with_bls_verification(signer.clone(), false);
+    let validator =
+        ReceiptValidator::new(adjudicator, 10).with_bls_verification(signer.clone(), false);
 
     // Create receipt with valid BLS signature
     let receipt = create_signed_receipt(100, 5, &signer, &secret_keys, &pub_key_set);
@@ -136,8 +142,14 @@ async fn test_receipt_with_valid_bls_signature() {
     // Validate - should succeed
     let result = validator.validate_receipt(&receipt, 100).await;
 
-    assert!(result.is_valid, "Receipt with valid BLS signature should be valid");
-    assert_eq!(result.validation_status, adic_pouw::receipt_validator::ValidationStatus::PendingChallenge);
+    assert!(
+        result.is_valid,
+        "Receipt with valid BLS signature should be valid"
+    );
+    assert_eq!(
+        result.validation_status,
+        adic_pouw::receipt_validator::ValidationStatus::PendingChallenge
+    );
 
     println!("✅ Receipt validation succeeds with valid BLS signature");
 }
@@ -146,15 +158,15 @@ async fn test_receipt_with_valid_bls_signature() {
 async fn test_receipt_with_invalid_bls_signature() {
     // Setup BLS infrastructure
     let threshold_config = ThresholdConfig::new(10, 7).expect("Valid threshold config");
-    let (pub_key_set, secret_keys) = adic_crypto::generate_threshold_keys(10, 7)
-        .expect("Key generation should succeed");
+    let (pub_key_set, secret_keys) =
+        adic_crypto::generate_threshold_keys(10, 7).expect("Key generation should succeed");
 
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
 
     // Create validator with BLS verification (NO ENFORCEMENT)
     let adjudicator = create_test_adjudicator();
-    let validator = ReceiptValidator::new(adjudicator, 10)
-        .with_bls_verification(signer.clone(), false);
+    let validator =
+        ReceiptValidator::new(adjudicator, 10).with_bls_verification(signer.clone(), false);
 
     // Create receipt with valid signature
     let mut receipt = create_signed_receipt(100, 5, &signer, &secret_keys, &pub_key_set);
@@ -165,7 +177,10 @@ async fn test_receipt_with_invalid_bls_signature() {
     // Validate - should still pass because enforcement is disabled
     let result = validator.validate_receipt(&receipt, 100).await;
 
-    assert!(result.is_valid, "Receipt should be valid without enforcement even if signature is invalid");
+    assert!(
+        result.is_valid,
+        "Receipt should be valid without enforcement even if signature is invalid"
+    );
 
     println!("✅ Receipt validation succeeds even with invalid BLS signature (no enforcement)");
 }
@@ -178,8 +193,8 @@ async fn test_receipt_missing_signature_with_enforcement() {
 
     // Create validator with BLS ENFORCEMENT enabled
     let adjudicator = create_test_adjudicator();
-    let validator = ReceiptValidator::new(adjudicator, 10)
-        .with_bls_verification(signer.clone(), true); // ENFORCE
+    let validator =
+        ReceiptValidator::new(adjudicator, 10).with_bls_verification(signer.clone(), true); // ENFORCE
 
     // Create receipt without signature
     let receipt = create_mock_receipt(100, 5);
@@ -187,8 +202,14 @@ async fn test_receipt_missing_signature_with_enforcement() {
     // Validate - should FAIL due to missing signature
     let result = validator.validate_receipt(&receipt, 100).await;
 
-    assert!(!result.is_valid, "Receipt should be invalid when BLS enforcement is enabled and signature is missing");
-    assert_eq!(result.validation_status, adic_pouw::receipt_validator::ValidationStatus::Invalid);
+    assert!(
+        !result.is_valid,
+        "Receipt should be invalid when BLS enforcement is enabled and signature is missing"
+    );
+    assert_eq!(
+        result.validation_status,
+        adic_pouw::receipt_validator::ValidationStatus::Invalid
+    );
 
     println!("✅ Receipt validation fails without BLS signature when enforcement is enabled");
 }
@@ -197,15 +218,15 @@ async fn test_receipt_missing_signature_with_enforcement() {
 async fn test_receipt_invalid_signature_with_enforcement() {
     // Setup BLS infrastructure
     let threshold_config = ThresholdConfig::new(10, 7).expect("Valid threshold config");
-    let (pub_key_set, secret_keys) = adic_crypto::generate_threshold_keys(10, 7)
-        .expect("Key generation should succeed");
+    let (pub_key_set, secret_keys) =
+        adic_crypto::generate_threshold_keys(10, 7).expect("Key generation should succeed");
 
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
 
     // Create validator with BLS ENFORCEMENT enabled
     let adjudicator = create_test_adjudicator();
-    let validator = ReceiptValidator::new(adjudicator, 10)
-        .with_bls_verification(signer.clone(), true); // ENFORCE
+    let validator =
+        ReceiptValidator::new(adjudicator, 10).with_bls_verification(signer.clone(), true); // ENFORCE
 
     // Create receipt with valid signature
     let mut receipt = create_signed_receipt(100, 5, &signer, &secret_keys, &pub_key_set);
@@ -216,8 +237,14 @@ async fn test_receipt_invalid_signature_with_enforcement() {
     // Validate - should FAIL due to invalid signature
     let result = validator.validate_receipt(&receipt, 100).await;
 
-    assert!(!result.is_valid, "Receipt should be invalid when signature verification fails and enforcement is enabled");
-    assert_eq!(result.validation_status, adic_pouw::receipt_validator::ValidationStatus::Invalid);
+    assert!(
+        !result.is_valid,
+        "Receipt should be invalid when signature verification fails and enforcement is enabled"
+    );
+    assert_eq!(
+        result.validation_status,
+        adic_pouw::receipt_validator::ValidationStatus::Invalid
+    );
 
     println!("✅ Receipt validation fails with invalid BLS signature when enforcement is enabled");
 }
@@ -226,33 +253,50 @@ async fn test_receipt_invalid_signature_with_enforcement() {
 async fn test_bls_signature_verification_method() {
     // Setup BLS infrastructure
     let threshold_config = ThresholdConfig::new(10, 7).expect("Valid threshold config");
-    let (pub_key_set, secret_keys) = adic_crypto::generate_threshold_keys(10, 7)
-        .expect("Key generation should succeed");
+    let (pub_key_set, secret_keys) =
+        adic_crypto::generate_threshold_keys(10, 7).expect("Key generation should succeed");
 
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
 
     // Create validator
     let adjudicator = create_test_adjudicator();
-    let validator = ReceiptValidator::new(adjudicator, 10)
-        .with_bls_verification(signer.clone(), false);
+    let validator =
+        ReceiptValidator::new(adjudicator, 10).with_bls_verification(signer.clone(), false);
 
     // Test 1: Valid signature
     let receipt1 = create_signed_receipt(100, 5, &signer, &secret_keys, &pub_key_set);
     let verify_result1 = validator.verify_bls_signature(&receipt1);
-    assert!(verify_result1.is_ok(), "Verification should succeed for valid signature");
-    assert_eq!(verify_result1.unwrap(), true, "Valid signature should return true");
+    assert!(
+        verify_result1.is_ok(),
+        "Verification should succeed for valid signature"
+    );
+    assert_eq!(
+        verify_result1.unwrap(),
+        true,
+        "Valid signature should return true"
+    );
 
     // Test 2: No signature
     let receipt2 = create_mock_receipt(100, 5);
     let verify_result2 = validator.verify_bls_signature(&receipt2);
-    assert!(verify_result2.is_ok(), "Verification should succeed (returns false) for no signature");
-    assert_eq!(verify_result2.unwrap(), false, "No signature should return false");
+    assert!(
+        verify_result2.is_ok(),
+        "Verification should succeed (returns false) for no signature"
+    );
+    assert_eq!(
+        verify_result2.unwrap(),
+        false,
+        "No signature should return false"
+    );
 
     // Test 3: Invalid signature
     let mut receipt3 = create_signed_receipt(100, 5, &signer, &secret_keys, &pub_key_set);
     receipt3.epoch_id = 999; // Tamper
     let verify_result3 = validator.verify_bls_signature(&receipt3);
-    assert!(verify_result3.is_err(), "Verification should fail for invalid signature");
+    assert!(
+        verify_result3.is_err(),
+        "Verification should fail for invalid signature"
+    );
 
     println!("✅ BLS signature verification method works correctly");
 }
@@ -261,8 +305,8 @@ async fn test_bls_signature_verification_method() {
 async fn test_receipt_with_rejections() {
     // Setup BLS infrastructure
     let threshold_config = ThresholdConfig::new(10, 7).expect("Valid threshold config");
-    let (pub_key_set, secret_keys) = adic_crypto::generate_threshold_keys(10, 7)
-        .expect("Key generation should succeed");
+    let (pub_key_set, secret_keys) =
+        adic_crypto::generate_threshold_keys(10, 7).expect("Key generation should succeed");
 
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
 
@@ -319,13 +363,16 @@ async fn test_receipt_with_rejections() {
 
     // Create validator
     let adjudicator = create_test_adjudicator();
-    let validator = ReceiptValidator::new(adjudicator, 10)
-        .with_bls_verification(signer.clone(), true);
+    let validator =
+        ReceiptValidator::new(adjudicator, 10).with_bls_verification(signer.clone(), true);
 
     // Validate - should succeed
     let result = validator.validate_receipt(&receipt, 100).await;
 
-    assert!(result.is_valid, "Receipt with acceptances and rejections should be valid");
+    assert!(
+        result.is_valid,
+        "Receipt with acceptances and rejections should be valid"
+    );
 
     println!("✅ Receipt validation succeeds with both acceptances and rejections");
 }
@@ -334,26 +381,32 @@ async fn test_receipt_with_rejections() {
 async fn test_challenge_window_expiration() {
     // Setup BLS infrastructure
     let threshold_config = ThresholdConfig::new(10, 7).expect("Valid threshold config");
-    let (pub_key_set, secret_keys) = adic_crypto::generate_threshold_keys(10, 7)
-        .expect("Key generation should succeed");
+    let (pub_key_set, secret_keys) =
+        adic_crypto::generate_threshold_keys(10, 7).expect("Key generation should succeed");
 
     let signer = Arc::new(BLSThresholdSigner::new(threshold_config));
 
     // Create validator with 10-epoch challenge window
     let adjudicator = create_test_adjudicator();
-    let validator = ReceiptValidator::new(adjudicator, 10)
-        .with_bls_verification(signer.clone(), false);
+    let validator =
+        ReceiptValidator::new(adjudicator, 10).with_bls_verification(signer.clone(), false);
 
     // Create receipt at epoch 100
     let receipt = create_signed_receipt(100, 5, &signer, &secret_keys, &pub_key_set);
 
     // Test 1: Within challenge window (epoch 105)
     let result1 = validator.validate_receipt(&receipt, 105).await;
-    assert_eq!(result1.validation_status, adic_pouw::receipt_validator::ValidationStatus::PendingChallenge);
+    assert_eq!(
+        result1.validation_status,
+        adic_pouw::receipt_validator::ValidationStatus::PendingChallenge
+    );
 
     // Test 2: Challenge window expired (epoch 111 = 100 + 10 + 1)
     let result2 = validator.validate_receipt(&receipt, 111).await;
-    assert_eq!(result2.validation_status, adic_pouw::receipt_validator::ValidationStatus::FinalizedValid);
+    assert_eq!(
+        result2.validation_status,
+        adic_pouw::receipt_validator::ValidationStatus::FinalizedValid
+    );
 
     println!("✅ Challenge window expiration works correctly");
 }

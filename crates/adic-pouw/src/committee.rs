@@ -154,11 +154,7 @@ impl CommitteeCertGenerator {
             .map_err(|e| PoUWError::QuorumError(format!("Committee selection failed: {}", e)))?;
 
         // Step 4: Extract member public keys
-        let members: Vec<PublicKey> = quorum_result
-            .members
-            .iter()
-            .map(|m| m.public_key)
-            .collect();
+        let members: Vec<PublicKey> = quorum_result.members.iter().map(|m| m.public_key).collect();
 
         // Step 4.5: Verify committee member reputations haven't degraded
         for member in &members {
@@ -205,10 +201,7 @@ impl CommitteeCertGenerator {
                 //     coordinator.set_public_key_set(pk_set).await;
                 // }
             } else {
-                info!(
-                    epoch_id,
-                    "✅ DKG already complete for this epoch"
-                );
+                info!(epoch_id, "✅ DKG already complete for this epoch");
             }
         } else {
             warn!(
@@ -234,11 +227,8 @@ impl CommitteeCertGenerator {
                 let message_hash = blake3::hash(&message_data);
 
                 // Initiate signing request
-                let request_id = SigningRequestId::new(
-                    "committee-cert",
-                    epoch_id,
-                    message_hash.as_bytes(),
-                );
+                let request_id =
+                    SigningRequestId::new("committee-cert", epoch_id, message_hash.as_bytes());
 
                 match coordinator
                     .initiate_signing(
@@ -419,7 +409,8 @@ impl CommitteeCertGenerator {
             let dst = crate::DST_COMMITTEE_CERT;
 
             // Verify signature using PublicKeySet
-            let sig = signature.to_tc_signature()
+            let sig = signature
+                .to_tc_signature()
                 .map_err(|e| PoUWError::BLSError(e))?;
 
             // Domain-separated message
@@ -546,9 +537,7 @@ impl AggregatorSelector {
         aggregation_start_time: std::time::Instant,
     ) -> bool {
         // Check if member is in committee
-        let is_committee_member = committee_members
-            .iter()
-            .any(|m| &m.public_key == member_pk);
+        let is_committee_member = committee_members.iter().any(|m| &m.public_key == member_pk);
 
         if !is_committee_member {
             return false;
@@ -588,10 +577,7 @@ mod tests {
     #[tokio::test]
     async fn test_generate_committee_certificate() {
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let vrf_service = Arc::new(VRFService::new(
-            VRFConfig::default(),
-            rep_tracker.clone(),
-        ));
+        let vrf_service = Arc::new(VRFService::new(VRFConfig::default(), rep_tracker.clone()));
         let quorum_selector = Arc::new(QuorumSelector::new(
             vrf_service.clone(),
             rep_tracker.clone(),
@@ -632,10 +618,7 @@ mod tests {
     #[test]
     fn test_axis_stats_computation() {
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-        let vrf_service = Arc::new(VRFService::new(
-            VRFConfig::default(),
-            rep_tracker.clone(),
-        ));
+        let vrf_service = Arc::new(VRFService::new(VRFConfig::default(), rep_tracker.clone()));
         let quorum_selector = Arc::new(QuorumSelector::new(
             vrf_service.clone(),
             rep_tracker.clone(),

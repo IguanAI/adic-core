@@ -11,9 +11,12 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, RwLock};
 use tracing::{debug, info, warn};
 
-use adic_types::{MessageId, PublicKey, Result as AdicResult, AdicError};
-use adic_crypto::bls::{BLSSignatureShare, BLSSignature, BLSThresholdSigner, ThresholdConfig};
+use adic_crypto::bls::{BLSSignature, BLSSignatureShare, BLSThresholdSigner, ThresholdConfig};
+use adic_types::{AdicError, MessageId, PublicKey, Result as AdicResult};
 use threshold_crypto::PublicKeySet;
+
+/// Type alias for proposal votes (voter public key -> vote choice)
+type ProposalVotes = HashMap<PublicKey, String>;
 
 /// Governance protocol configuration
 #[derive(Debug, Clone)]
@@ -122,7 +125,7 @@ pub struct GovernanceProtocol {
     /// Track active proposals
     active_proposals: Arc<RwLock<HashMap<[u8; 32], ProposalTracking>>>,
     /// Track votes per proposal
-    votes: Arc<RwLock<HashMap<[u8; 32], HashMap<PublicKey, String>>>>,
+    votes: Arc<RwLock<HashMap<[u8; 32], ProposalVotes>>>,
     /// Track BLS signature share collections
     signature_collections: Arc<RwLock<HashMap<[u8; 32], SignatureCollection>>>,
     /// BLS threshold signer for signature verification
@@ -158,9 +161,7 @@ pub enum GovernanceEvent {
     },
 
     /// Voting period expired
-    VotingPeriodExpired {
-        proposal_id: [u8; 32],
-    },
+    VotingPeriodExpired { proposal_id: [u8; 32] },
 
     /// BLS signature share received
     SignatureShareReceived {
@@ -197,7 +198,11 @@ impl GovernanceProtocol {
     ///
     /// Should be called after DKG completes to enable signature verification.
     /// Per PoUW III §10.3: Committee uses BLS threshold signatures for receipts.
-    pub fn configure_bls(&mut self, threshold_config: ThresholdConfig, public_key_set: PublicKeySet) {
+    pub fn configure_bls(
+        &mut self,
+        threshold_config: ThresholdConfig,
+        public_key_set: PublicKeySet,
+    ) {
         self.bls_signer = Some(BLSThresholdSigner::new(threshold_config));
         self.public_key_set = Some(Arc::new(public_key_set));
         info!(
@@ -228,10 +233,7 @@ impl GovernanceProtocol {
                 ballot,
                 credits,
                 timestamp: _,
-            } => {
-                self.handle_vote(proposal_id, voter, ballot, credits)
-                    .await
-            }
+            } => self.handle_vote(proposal_id, voter, ballot, credits).await,
             GovernanceMessage::Receipt {
                 message_id: _,
                 proposal_id,
@@ -240,16 +242,15 @@ impl GovernanceProtocol {
                 credits_no: _,
                 threshold_sig: _,
                 timestamp: _,
-            } => {
-                self.handle_receipt(proposal_id, result).await
-            }
+            } => self.handle_receipt(proposal_id, result).await,
             GovernanceMessage::SignatureShare {
                 proposal_id,
                 signer,
                 share,
                 timestamp: _,
             } => {
-                self.handle_signature_share(proposal_id, signer, share).await
+                self.handle_signature_share(proposal_id, signer, share)
+                    .await
             }
             GovernanceMessage::SignatureShareRequest {
                 proposal_id,
@@ -257,7 +258,8 @@ impl GovernanceProtocol {
                 message_hash,
                 timestamp: _,
             } => {
-                self.handle_signature_share_request(proposal_id, message_hash).await
+                self.handle_signature_share_request(proposal_id, message_hash)
+                    .await
             }
         }
     }
@@ -384,11 +386,7 @@ impl GovernanceProtocol {
     }
 
     /// Handle receipt (proposal decision)
-    async fn handle_receipt(
-        &self,
-        proposal_id: [u8; 32],
-        result: String,
-    ) -> AdicResult<()> {
+    async fn handle_receipt(&self, proposal_id: [u8; 32], result: String) -> AdicResult<()> {
         let mut proposals = self.active_proposals.write().await;
 
         // Check if proposal exists
@@ -495,11 +493,13 @@ impl GovernanceProtocol {
             );
 
             // Emit event
-            let _ = self.event_sender.send(GovernanceEvent::SignatureShareReceived {
-                proposal_id,
-                signer,
-                share_count,
-            });
+            let _ = self
+                .event_sender
+                .send(GovernanceEvent::SignatureShareReceived {
+                    proposal_id,
+                    signer,
+                    share_count,
+                });
         } else {
             debug!(
                 proposal_id = hex::encode(&proposal_id[..8]),
@@ -557,7 +557,9 @@ impl GovernanceProtocol {
         proposal_id: &[u8; 32],
     ) -> Option<Vec<BLSSignatureShare>> {
         let collections = self.signature_collections.read().await;
-        collections.get(proposal_id).map(|c| c.shares.values().cloned().collect())
+        collections
+            .get(proposal_id)
+            .map(|c| c.shares.values().cloned().collect())
     }
 
     /// Complete signature collection and return shares
@@ -568,7 +570,9 @@ impl GovernanceProtocol {
         proposal_id: &[u8; 32],
     ) -> Option<Vec<BLSSignatureShare>> {
         let mut collections = self.signature_collections.write().await;
-        collections.remove(proposal_id).map(|c| c.shares.into_values().collect())
+        collections
+            .remove(proposal_id)
+            .map(|c| c.shares.into_values().collect())
     }
 
     /// Get proposal tracking info (internal use only)
@@ -640,9 +644,7 @@ impl GovernanceProtocol {
         let signature_timeout = Duration::from_secs(300);
         let stale_collections: Vec<[u8; 32]> = signatures
             .iter()
-            .filter(|(_, collection)| {
-                now.duration_since(collection.started_at) > signature_timeout
-            })
+            .filter(|(_, collection)| now.duration_since(collection.started_at) > signature_timeout)
             .map(|(_, collection)| collection.proposal_id)
             .collect();
 

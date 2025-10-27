@@ -137,10 +137,7 @@ impl DKGCeremony {
 
         // Generate random polynomial of degree t-1
         let mut rng = rand_07::thread_rng();
-        let sk_set = threshold_crypto::SecretKeySet::random(
-            self.config.threshold - 1,
-            &mut rng,
-        );
+        let sk_set = threshold_crypto::SecretKeySet::random(self.config.threshold - 1, &mut rng);
 
         // Get public key commitments (g^a_0, g^a_1, ..., g^a_{t-1})
         let pk_set = sk_set.public_keys();
@@ -149,8 +146,8 @@ impl DKGCeremony {
         self.local_polynomial = Some(sk_set);
 
         // Serialize public key set as Feldman VSS commitment
-        let pk_bytes = bincode::serialize(&pk_set)
-            .map_err(|e| BLSError::SerializationError(e.to_string()))?;
+        let pk_bytes =
+            bincode::serialize(&pk_set).map_err(|e| BLSError::SerializationError(e.to_string()))?;
 
         debug!(
             participant_id = self.participant_id,
@@ -263,10 +260,7 @@ impl DKGCeremony {
 
         // Get sender's commitment to verify the share
         let sender_commitment = self.commitments.get(&share.from).ok_or_else(|| {
-            BLSError::ThresholdCryptoError(format!(
-                "No commitment from participant {}",
-                share.from
-            ))
+            BLSError::ThresholdCryptoError(format!("No commitment from participant {}", share.from))
         })?;
 
         // Deserialize the sender's public key set (commitment)
@@ -419,9 +413,7 @@ mod tests {
     fn test_dkg_multi_participant() {
         let config = ThresholdConfig::new(3, 2).unwrap();
 
-        let mut ceremonies: Vec<_> = (0..3)
-            .map(|i| DKGCeremony::new(config, i))
-            .collect();
+        let mut ceremonies: Vec<_> = (0..3).map(|i| DKGCeremony::new(config, i)).collect();
 
         // Start all ceremonies
         for ceremony in &mut ceremonies {
@@ -530,7 +522,12 @@ mod tests {
         let fake_share = DKGShare {
             from: 0, // Claiming to be from p0
             to: 1,
-            pub_key_share_hex: p2_shares.iter().find(|s| s.to == 1).unwrap().pub_key_share_hex.clone(),
+            pub_key_share_hex: p2_shares
+                .iter()
+                .find(|s| s.to == 1)
+                .unwrap()
+                .pub_key_share_hex
+                .clone(),
         };
 
         let result = p1.add_share(fake_share);

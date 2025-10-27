@@ -1,10 +1,10 @@
-use adic_pouw::*;
 use adic_app_common::escrow::EscrowManager;
 use adic_consensus::ReputationTracker;
 use adic_crypto::Keypair;
 use adic_economics::storage::MemoryStorage;
 use adic_economics::types::{AccountAddress, AdicAmount};
 use adic_economics::BalanceManager;
+use adic_pouw::*;
 use adic_quorum::QuorumSelector;
 use adic_types::PublicKey;
 use adic_vrf::VRFService;
@@ -20,7 +20,10 @@ async fn test_complete_task_lifecycle() {
     let escrow_mgr = Arc::new(EscrowManager::new(balance_mgr.clone()));
     let rep_tracker = Arc::new(ReputationTracker::new(0.9));
     let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker.clone()));
-    let quorum_selector = Arc::new(QuorumSelector::new(vrf_service.clone(), rep_tracker.clone()));
+    let quorum_selector = Arc::new(QuorumSelector::new(
+        vrf_service.clone(),
+        rep_tracker.clone(),
+    ));
 
     // Setup PoUW components
     let task_mgr = TaskManager::new(
@@ -38,26 +41,18 @@ async fn test_complete_task_lifecycle() {
     let validator = ResultValidator::new(
         quorum_selector.clone(),
         ValidatorConfig {
-            min_validators: 3, // Increased from 2 to ensure members_per_axis >= 1
+            min_validators: 3,           // Increased from 2 to ensure members_per_axis >= 1
             require_re_execution: false, // Skip re-execution in test environment
             ..Default::default()
         },
     );
 
-    let reputation_mgr = PoUWReputationManager::new(
-        rep_tracker.clone(),
-        ReputationConfig::default(),
-    );
+    let reputation_mgr =
+        PoUWReputationManager::new(rep_tracker.clone(), ReputationConfig::default());
 
-    let reward_mgr = RewardManager::new(
-        escrow_mgr.clone(),
-        RewardConfig::default(),
-    );
+    let reward_mgr = RewardManager::new(escrow_mgr.clone(), RewardConfig::default());
 
-    let dispute_mgr = DisputeManager::new(
-        rep_tracker.clone(),
-        DisputeConfig::default(),
-    );
+    let dispute_mgr = DisputeManager::new(rep_tracker.clone(), DisputeConfig::default());
 
     // Setup test accounts
     let sponsor = PublicKey::from_bytes([1u8; 32]);
@@ -67,12 +62,27 @@ async fn test_complete_task_lifecycle() {
     let worker2 = *worker2_keypair.public_key();
 
     // Fund accounts
-    balance_mgr.credit(AccountAddress::from_public_key(&sponsor), AdicAmount::from_adic(10000.0))
-        .await.unwrap();
-    balance_mgr.credit(AccountAddress::from_public_key(&worker1), AdicAmount::from_adic(1000.0))
-        .await.unwrap();
-    balance_mgr.credit(AccountAddress::from_public_key(&worker2), AdicAmount::from_adic(1000.0))
-        .await.unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&sponsor),
+            AdicAmount::from_adic(10000.0),
+        )
+        .await
+        .unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&worker1),
+            AdicAmount::from_adic(1000.0),
+        )
+        .await
+        .unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&worker2),
+            AdicAmount::from_adic(1000.0),
+        )
+        .await
+        .unwrap();
 
     // Set reputations
     rep_tracker.set_reputation(&sponsor, 500.0).await;
@@ -151,8 +161,10 @@ async fn test_complete_task_lifecycle() {
 
     assert_eq!(assignments.len(), 2);
 
-    task_mgr.record_worker_assignments(&task_id, assignments.clone(), 15)
-        .await.unwrap();
+    task_mgr
+        .record_worker_assignments(&task_id, assignments.clone(), 15)
+        .await
+        .unwrap();
 
     let retrieved = task_mgr.get_task(&task_id).await.unwrap();
     assert_eq!(retrieved.status, TaskStatus::Assigned);
@@ -168,14 +180,20 @@ async fn test_complete_task_lifecycle() {
     assert_eq!(work_result1.task_id, task_id);
     assert_eq!(work_result1.worker, worker1);
     assert!(!work_result1.output_cid.is_empty());
-    task_mgr.submit_work_result(work_result1.clone(), 20).await.unwrap();
+    task_mgr
+        .submit_work_result(work_result1.clone(), 20)
+        .await
+        .unwrap();
 
     // Worker 2 executes and submits
     let executor2 = TaskExecutor::new(worker2_keypair, ExecutorConfig::default());
     let work_result2 = executor2.execute_task(&task, input_data).await.unwrap();
     assert_eq!(work_result2.task_id, task_id);
     assert_eq!(work_result2.worker, worker2);
-    task_mgr.submit_work_result(work_result2.clone(), 20).await.unwrap();
+    task_mgr
+        .submit_work_result(work_result2.clone(), 20)
+        .await
+        .unwrap();
 
     let retrieved = task_mgr.get_task(&task_id).await.unwrap();
     assert_eq!(retrieved.status, TaskStatus::ResultSubmitted);
@@ -195,7 +213,10 @@ async fn test_complete_task_lifecycle() {
     assert_eq!(validation.result_id, work_result.result_id);
     assert_eq!(validation.validation_result, ValidationResult::Accepted);
 
-    task_mgr.record_validation_report(validation.clone(), 20).await.unwrap();
+    task_mgr
+        .record_validation_report(validation.clone(), 20)
+        .await
+        .unwrap();
 
     let retrieved = task_mgr.get_task(&task_id).await.unwrap();
     assert_eq!(retrieved.status, TaskStatus::Validating);
@@ -203,8 +224,10 @@ async fn test_complete_task_lifecycle() {
     // PHASE 6: Challenge Period
     println!("⏱️ Phase 6: Challenge Period");
 
-    dispute_mgr.open_challenge_window(&task_id, &work_result.result_id, 25)
-        .await.unwrap();
+    dispute_mgr
+        .open_challenge_window(&task_id, &work_result.result_id, 25)
+        .await
+        .unwrap();
 
     let challenge_expiry = task_mgr.begin_challenge_period(&task_id, 25).await.unwrap();
     assert!(challenge_expiry > 25);
@@ -262,7 +285,10 @@ async fn test_complete_task_lifecycle() {
         .collect();
 
     assert!(!worker1_rewards.is_empty());
-    println!("Worker 1 received {} reward distributions", worker1_rewards.len());
+    println!(
+        "Worker 1 received {} reward distributions",
+        worker1_rewards.len()
+    );
 
     // PHASE 9: Verify Statistics
     println!("📊 Phase 9: Verify Statistics");
@@ -286,34 +312,33 @@ async fn test_disputed_task_lifecycle() {
     let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker.clone()));
 
     let worker_keypair = Keypair::generate();
-    let executor = TaskExecutor::new(
-        worker_keypair,
-        ExecutorConfig::default(),
-    );
+    let executor = TaskExecutor::new(worker_keypair, ExecutorConfig::default());
 
-    let dispute_mgr = DisputeManager::new(
-        rep_tracker.clone(),
-        DisputeConfig::default(),
-    );
+    let dispute_mgr = DisputeManager::new(rep_tracker.clone(), DisputeConfig::default());
 
-    let reputation_mgr = PoUWReputationManager::new(
-        rep_tracker.clone(),
-        ReputationConfig::default(),
-    );
+    let reputation_mgr =
+        PoUWReputationManager::new(rep_tracker.clone(), ReputationConfig::default());
 
-    let reward_mgr = RewardManager::new(
-        escrow_mgr.clone(),
-        RewardConfig::default(),
-    );
+    let reward_mgr = RewardManager::new(escrow_mgr.clone(), RewardConfig::default());
 
     // Setup accounts
     let worker = PublicKey::from_bytes([10u8; 32]);
     let challenger = PublicKey::from_bytes([20u8; 32]);
 
-    balance_mgr.credit(AccountAddress::from_public_key(&worker), AdicAmount::from_adic(1000.0))
-        .await.unwrap();
-    balance_mgr.credit(AccountAddress::from_public_key(&challenger), AdicAmount::from_adic(500.0))
-        .await.unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&worker),
+            AdicAmount::from_adic(1000.0),
+        )
+        .await
+        .unwrap();
+    balance_mgr
+        .credit(
+            AccountAddress::from_public_key(&challenger),
+            AdicAmount::from_adic(500.0),
+        )
+        .await
+        .unwrap();
 
     rep_tracker.set_reputation(&worker, 1000.0).await;
     rep_tracker.set_reputation(&challenger, 800.0).await;
@@ -341,8 +366,10 @@ async fn test_disputed_task_lifecycle() {
     let work_result = executor.execute_task(&task, b"input data").await.unwrap();
 
     // Open challenge window
-    dispute_mgr.open_challenge_window(&task.task_id, &work_result.result_id, 10)
-        .await.unwrap();
+    dispute_mgr
+        .open_challenge_window(&task.task_id, &work_result.result_id, 10)
+        .await
+        .unwrap();
 
     // Submit challenge
     println!("⚖️ Submitting challenge");
@@ -488,9 +515,16 @@ async fn test_redundant_workers_consensus() {
         worker_bytes[i] = (i + 10) as u8; // Different position for each worker for diversity
         worker_bytes[i + 5] = (i + 20) as u8;
         let worker = PublicKey::from_bytes(worker_bytes);
-        balance_mgr.credit(AccountAddress::from_public_key(&worker), AdicAmount::from_adic(1000.0))
-            .await.unwrap();
-        rep_tracker.set_reputation(&worker, 1000.0 - (i as f64 * 50.0)).await;
+        balance_mgr
+            .credit(
+                AccountAddress::from_public_key(&worker),
+                AdicAmount::from_adic(1000.0),
+            )
+            .await
+            .unwrap();
+        rep_tracker
+            .set_reputation(&worker, 1000.0 - (i as f64 * 50.0))
+            .await;
         workers.push(worker);
     }
 
@@ -535,10 +569,8 @@ async fn test_redundant_workers_consensus() {
     assert_eq!(vrf_proofs.len(), 3);
 
     // Update performance for workers
-    let reputation_mgr = PoUWReputationManager::new(
-        rep_tracker.clone(),
-        ReputationConfig::default(),
-    );
+    let reputation_mgr =
+        PoUWReputationManager::new(rep_tracker.clone(), ReputationConfig::default());
 
     for (i, assignment) in assignments.iter().enumerate() {
         let quality = 0.9 + (i as f64 * 0.03);
@@ -562,7 +594,9 @@ async fn test_redundant_workers_consensus() {
 
     // Verify performance tracking
     for assignment in &assignments {
-        let perf = worker_selector.get_worker_performance(&assignment.worker).await;
+        let perf = worker_selector
+            .get_worker_performance(&assignment.worker)
+            .await;
         assert_eq!(perf.total_tasks_completed, 1);
         assert!(perf.calculate_score() > 0.8);
     }
@@ -578,10 +612,7 @@ async fn test_performance_benchmarks() {
     let rep_tracker = Arc::new(ReputationTracker::new(0.9));
 
     let worker_keypair = Keypair::generate();
-    let executor = TaskExecutor::new(
-        worker_keypair,
-        ExecutorConfig::default(),
-    );
+    let executor = TaskExecutor::new(worker_keypair, ExecutorConfig::default());
 
     let task = Task {
         task_id: [4u8; 32],
@@ -610,7 +641,10 @@ async fn test_performance_benchmarks() {
 
     for i in 0..iterations {
         let input = format!("benchmark input {}", i);
-        let _result = executor.execute_task(&task, input.as_bytes()).await.unwrap();
+        let _result = executor
+            .execute_task(&task, input.as_bytes())
+            .await
+            .unwrap();
     }
 
     let duration = start.elapsed();

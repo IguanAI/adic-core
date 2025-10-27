@@ -144,6 +144,18 @@ impl UpdateManager {
 
     /// Start the update manager
     pub async fn start(&self) -> Result<()> {
+        info!("🚀 Starting update manager");
+
+        // Always broadcast initial version query to discover peer versions
+        // This happens regardless of auto_update setting
+        info!("📡 Broadcasting initial version query to peers");
+        if let Err(e) = self.broadcast_version_query().await {
+            warn!(
+                error = %e,
+                "⚠️ Initial version query failed"
+            );
+        }
+
         if self.config.auto_update {
             let manager = self.clone_for_task();
             tokio::spawn(async move {
@@ -165,8 +177,17 @@ impl UpdateManager {
         loop {
             check_interval.tick().await;
 
+            // Always query for peer versions to keep version info up-to-date
+            if let Err(e) = self.broadcast_version_query().await {
+                warn!(
+                    error = %e,
+                    "⚠️ Version query failed"
+                );
+            }
+
+            // Only perform actual update checks during the update window
             if !self.is_in_update_window() {
-                debug!("Outside update window, skipping check");
+                debug!("Outside update window, skipping update check");
                 continue;
             }
 
@@ -642,7 +663,7 @@ impl UpdateManager {
     async fn broadcast_version_query(&self) -> Result<()> {
         use adic_network::protocol::update::UpdateMessage;
 
-        debug!("Broadcasting version query");
+        info!("📡 Broadcasting version query to all connected peers");
 
         // Send VersionQuery to all connected peers
         let transport = self.network.transport().await;
@@ -653,6 +674,7 @@ impl UpdateManager {
             .await
             .map_err(|e| anyhow!("Failed to broadcast version query: {}", e))?;
 
+        info!("✅ Version query broadcast completed");
         Ok(())
     }
 
@@ -665,9 +687,7 @@ impl UpdateManager {
 
         let all_peer_versions = update_protocol.get_all_peer_versions().await;
 
-        Ok(all_peer_versions
-            .get(version).cloned()
-            .unwrap_or_default())
+        Ok(all_peer_versions.get(version).cloned().unwrap_or_default())
     }
 
     async fn request_chunk_count(&self, peer: &PeerId, version: &str) -> Result<u32> {

@@ -205,16 +205,10 @@ impl Metrics {
             IntCounter::new("adic_sse_messages_sent_total", "Total SSE messages sent").unwrap();
 
         // Foundation Layer - VRF Metrics
-        let vrf_commits_total = IntCounter::new(
-            "adic_vrf_commits_total",
-            "Total VRF commits submitted",
-        )
-        .unwrap();
-        let vrf_reveals_total = IntCounter::new(
-            "adic_vrf_reveals_total",
-            "Total VRF reveals submitted",
-        )
-        .unwrap();
+        let vrf_commits_total =
+            IntCounter::new("adic_vrf_commits_total", "Total VRF commits submitted").unwrap();
+        let vrf_reveals_total =
+            IntCounter::new("adic_vrf_reveals_total", "Total VRF reveals submitted").unwrap();
         let vrf_finalizations_total = IntCounter::new(
             "adic_vrf_finalizations_total",
             "Total VRF epoch finalizations",
@@ -252,21 +246,12 @@ impl Metrics {
             "Current quorum committee size",
         )
         .unwrap();
-        let quorum_votes_total = IntCounter::new(
-            "adic_quorum_votes_total",
-            "Total quorum votes processed",
-        )
-        .unwrap();
-        let quorum_votes_passed = IntCounter::new(
-            "adic_quorum_votes_passed",
-            "Total quorum votes that passed",
-        )
-        .unwrap();
-        let quorum_votes_failed = IntCounter::new(
-            "adic_quorum_votes_failed",
-            "Total quorum votes that failed",
-        )
-        .unwrap();
+        let quorum_votes_total =
+            IntCounter::new("adic_quorum_votes_total", "Total quorum votes processed").unwrap();
+        let quorum_votes_passed =
+            IntCounter::new("adic_quorum_votes_passed", "Total quorum votes that passed").unwrap();
+        let quorum_votes_failed =
+            IntCounter::new("adic_quorum_votes_failed", "Total quorum votes that failed").unwrap();
         let quorum_vote_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_quorum_vote_duration_seconds",
             "Quorum vote processing duration",
@@ -316,26 +301,14 @@ impl Metrics {
         .unwrap();
 
         // Foundation Layer - Escrow Metrics
-        let escrow_locks_total = IntCounter::new(
-            "adic_escrow_locks_total",
-            "Total escrow locks created",
-        )
-        .unwrap();
-        let escrow_releases_total = IntCounter::new(
-            "adic_escrow_releases_total",
-            "Total escrow funds released",
-        )
-        .unwrap();
-        let escrow_slashes_total = IntCounter::new(
-            "adic_escrow_slashes_total",
-            "Total escrow funds slashed",
-        )
-        .unwrap();
-        let escrow_refunds_total = IntCounter::new(
-            "adic_escrow_refunds_total",
-            "Total escrow funds refunded",
-        )
-        .unwrap();
+        let escrow_locks_total =
+            IntCounter::new("adic_escrow_locks_total", "Total escrow locks created").unwrap();
+        let escrow_releases_total =
+            IntCounter::new("adic_escrow_releases_total", "Total escrow funds released").unwrap();
+        let escrow_slashes_total =
+            IntCounter::new("adic_escrow_slashes_total", "Total escrow funds slashed").unwrap();
+        let escrow_refunds_total =
+            IntCounter::new("adic_escrow_refunds_total", "Total escrow funds refunded").unwrap();
         let escrow_lock_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_escrow_lock_duration_seconds",
             "Escrow lock operation duration",

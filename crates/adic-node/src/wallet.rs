@@ -179,12 +179,14 @@ impl NodeWallet {
 
         let wallet_path = data_dir.join("wallet.json");
 
-        // Get seed from environment or use default
-        let seed = std::env::var("WALLET_SEED")
-            .unwrap_or_else(|_| format!("adic-{}-default-seed", node_id));
-
-        // Derive keypair from seed
-        let keypair = derive_keypair_from_seed(&seed);
+        // Generate keypair: use deterministic seed if explicitly provided, otherwise random
+        let keypair = if let Ok(seed) = std::env::var("WALLET_SEED") {
+            info!("Using deterministic wallet from WALLET_SEED environment variable");
+            derive_keypair_from_seed(&seed)
+        } else {
+            info!("Generating cryptographically random wallet keypair");
+            Keypair::generate()
+        };
         let public_key = keypair.public_key();
         let address = AccountAddress::from_public_key(public_key);
 
@@ -217,7 +219,9 @@ impl NodeWallet {
 
         info!(
             "Created new wallet for node {} with address {} (encryption: {})",
-            node_id, wallet_data.address, wallet_data.encryption_method()
+            node_id,
+            wallet_data.address,
+            wallet_data.encryption_method()
         );
 
         Ok(Self {
@@ -386,8 +390,9 @@ impl NodeWallet {
     /// Export wallet to a file with v4 encryption
     pub fn export_to_file(&self, export_path: &Path, password: &str) -> Result<()> {
         // Encrypt keypair using v4 (XSalsa20-Poly1305)
-        let (encrypted_key, salt, nonce) = Self::encrypt_keypair_v4(&self.keypair.to_bytes(), password)
-            .context("Failed to encrypt private key for export")?;
+        let (encrypted_key, salt, nonce) =
+            Self::encrypt_keypair_v4(&self.keypair.to_bytes(), password)
+                .context("Failed to encrypt private key for export")?;
 
         // Create wallet data for export
         let wallet_data = WalletData {
@@ -410,7 +415,11 @@ impl NodeWallet {
         fs::write(export_path, json)
             .with_context(|| format!("Failed to export wallet to {:?}", export_path))?;
 
-        info!("Exported wallet to {:?} ({})", export_path, wallet_data.encryption_method());
+        info!(
+            "Exported wallet to {:?} ({})",
+            export_path,
+            wallet_data.encryption_method()
+        );
         Ok(())
     }
 
@@ -425,8 +434,9 @@ impl NodeWallet {
     /// Export wallet as encrypted JSON string with v4 encryption
     pub fn export_to_json(&self, password: &str) -> Result<String> {
         // Encrypt keypair using v4 (XSalsa20-Poly1305)
-        let (encrypted_key, salt, nonce) = Self::encrypt_keypair_v4(&self.keypair.to_bytes(), password)
-            .context("Failed to encrypt private key for export")?;
+        let (encrypted_key, salt, nonce) =
+            Self::encrypt_keypair_v4(&self.keypair.to_bytes(), password)
+                .context("Failed to encrypt private key for export")?;
 
         // Create wallet data
         let wallet_data = WalletData {
@@ -454,7 +464,10 @@ impl NodeWallet {
 
         // Check security
         if !wallet_data.is_secure() {
-            warn!("⚠️  Importing insecure {} wallet", wallet_data.encryption_method());
+            warn!(
+                "⚠️  Importing insecure {} wallet",
+                wallet_data.encryption_method()
+            );
         }
 
         // Decode encrypted private key
@@ -495,7 +508,10 @@ impl NodeWallet {
                 }
             }
             _ => {
-                return Err(anyhow::anyhow!("Unsupported wallet version: {}", wallet_data.version));
+                return Err(anyhow::anyhow!(
+                    "Unsupported wallet version: {}",
+                    wallet_data.version
+                ));
             }
         };
 
@@ -746,7 +762,9 @@ mod tests {
 
         // Create v4 wallet
         let wallet = NodeWallet::load_or_create(temp_dir.path(), "test-node").unwrap();
-        wallet.export_to_file(&temp_dir.path().join("wallet.json"), password).unwrap();
+        wallet
+            .export_to_file(&temp_dir.path().join("wallet.json"), password)
+            .unwrap();
 
         // Load wallet data
         let json = std::fs::read_to_string(temp_dir.path().join("wallet.json")).unwrap();
@@ -754,7 +772,10 @@ mod tests {
 
         // Verify v4 properties
         assert_eq!(wallet_data.version, 4, "Should be v4 wallet");
-        assert!(wallet_data.is_secure(), "v4 wallet should be marked as secure");
+        assert!(
+            wallet_data.is_secure(),
+            "v4 wallet should be marked as secure"
+        );
         assert_eq!(
             wallet_data.encryption_method(),
             "XSalsa20-Poly1305 (secure)"
@@ -783,7 +804,8 @@ mod tests {
             NodeWallet::encrypt_keypair_v4(original_bytes, password).unwrap();
 
         // Decrypt
-        let decrypted = NodeWallet::decrypt_keypair_v4(&ciphertext, password, &salt, &nonce).unwrap();
+        let decrypted =
+            NodeWallet::decrypt_keypair_v4(&ciphertext, password, &salt, &nonce).unwrap();
 
         // Verify round-trip
         assert_eq!(

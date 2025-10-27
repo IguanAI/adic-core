@@ -149,13 +149,7 @@ mod tests {
             vec![],
         );
 
-        let commit = VRFCommit::new(
-            msg,
-            100,
-            commitment,
-            PublicKey::from_bytes([1; 32]),
-            50.0,
-        );
+        let commit = VRFCommit::new(msg, 100, commitment, PublicKey::from_bytes([1; 32]), 50.0);
 
         assert!(commit.verify_commitment(&vrf_proof));
         assert!(!commit.verify_commitment(b"wrong_proof"));
