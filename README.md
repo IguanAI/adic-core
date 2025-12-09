@@ -23,63 +23,63 @@
 
 ADIC-DAG Core is a Rust implementation of the **ADIC-DAG protocol** as specified in the whitepaper. It realizes a feeless, reputation-weighted distributed ledger that organizes messages as a higher-dimensional directed acyclic hypergraph (a Tangle of d-simplices) with ultrametric security guarantees.
 
-### 🚀 Key Innovations
+### 🚀 Protocol Innovations (Paper-Specified)
 
-- **P-adic Ultrametric Security**: Multi-axis diversity enforcement via p-adic ball membership
-- **Higher-Dimensional Tangle**: Messages form d-simplices with d+1 parent approvals
-- **Feeless Consensus**: Refundable anti-spam deposits replace transaction fees
-- **Deterministic Finality**: K-core coverage and persistent homology stabilization
-- **Streaming Persistent Homology**: Incremental F2 finality with O(n) amortized complexity
-- **Reputation-Weighted**: Non-transferable ADIC-Rep scores weight consensus
-- **Energy Descent Conflict Resolution**: Mathematically guaranteed convergence
-- **Genesis Configuration System**: Canonical genesis state with cryptographic validation (300.4M ADIC supply)
-- **Bootstrap Node Infrastructure**: Network initialization with genesis.json manifest creation
-- **P2P Update Distribution**: Self-updating network with cryptographic verification
-- **Swarm Analytics**: Real-time collective network performance monitoring
+- **P-adic Ultrametric Security**: Multi-axis diversity enforcement via p-adic ball membership (§2-3)
+- **Higher-Dimensional Tangle**: Messages form d-simplices with d+1 parent approvals (§3)
+- **Feeless Consensus**: Refundable anti-spam deposits replace transaction fees (§5)
+- **Dual Finality**: K-core (F1) and persistent homology (F2) stabilization (§4)
+- **Reputation-Weighted**: Non-transferable ADIC-Rep scores weight consensus (§5.3)
+- **Energy Descent**: Conflict resolution with mathematically guaranteed convergence (§4.1)
+- **Genesis & Supply**: Canonical genesis state with 300.4M ADIC allocation (§6)
 
-### ✨ Protocol Features (Implementation Status)
+### 🔧 Implementation Features (Operational)
 
-- **🔐 Privacy & Security**: ✅ **Bech32 Addresses** - User-facing adic1... format (raw public keys never exposed), Wallet v4 with XSalsa20-Poly1305 + Argon2id
+- **Streaming Persistent Homology**: Incremental F2 with O(n) amortized complexity
+- **Bootstrap Infrastructure**: Network initialization with genesis.json manifest
+- **P2P Update Distribution**: Self-updating binaries with cryptographic verification
+- **Bech32 Addresses**: Privacy-preserving adic1... format
+- **Wallet v4**: XSalsa20-Poly1305 AEAD + Argon2id KDF
+
+### ✨ Implementation Status
+
 - **🔐 Cryptography**: ✅ **Paper-Compliant** - Ed25519 signatures, BLS threshold for committees
-- **⚡ High Performance**: ⚠️ **Benchmarks Needed** - P-adic operations performance unverified
-- **📊 Dual Finality Tests**: ✅ **K-core (F1) Complete** | ✅ **F2 Persistent Homology Complete** - Full implementation with GUDHI validation
+- **📊 Dual Finality**: ✅ **F1 K-core Complete** | ✅ **F2 Persistent Homology Complete**
 - **🌐 Multi-Axis Diversity**: ✅ **C1-C3 Constraints Implemented**
-- **🛡️ Attack Resistant**: ⚠️ **Basic Protection** - Sybil, collusion, and censorship resistance implemented
-- **📈 Natural Sharding**: ⚠️ **Conceptual** - Emerges from p-adic ball topology (not production-ready)
+- **🛡️ Attack Resistant**: ⚠️ **Basic Protection** - Sybil, collusion, censorship resistance
+- **⚡ Performance**: ⚠️ **Benchmarks Needed** - P-adic operations unverified
 
 ## Implementation Status
 
-This implementation provides a foundation for the ADIC-DAG protocol but contains several simplified components that require further development:
+### ✅ Protocol Layer (Paper-Specified)
+- **P-adic Mathematics**: Core valuation, distance, and ball operations (§2)
+- **Message Structure**: d-dimensional simplices with parent approvals (§3)
+- **C1-C3 Constraints**: Proximity, diversity, and reputation validation (§3.2)
+- **K-core (F1) Finality**: Complete with proper graph algorithms (§4.2)
+- **F2 Persistent Homology**: Streaming implementation, 3,603 lines (§4.2)
+- **Multi-axis Random Walk**: Tip selection with ultrametric weighting (§3.3)
+- **Deposit System**: Anti-spam deposits with refund mechanism (§5.1)
+- **Energy Descent**: Conflict resolution with convergence guarantees (§4.1)
+- **ADIC-Rep**: Non-transferable reputation scoring (§5.3)
+- **Governance**: Quadratic voting (√Rmax), 19 parameters, treasury (§5.2)
+- **BLS Threshold Crypto**: DKG + threshold signatures (Yellow Paper)
+- **VRF Randomness**: Commit-reveal for worker selection (Yellow Paper)
 
-### ✅ Fully Implemented
-- **P-adic Mathematics**: Core valuation, distance, and ball operations
-- **Message Structure**: d-dimensional simplices with parent approvals
-- **C1-C3 Constraint Validation**: Proximity, diversity, and reputation checking
-- **K-core (F1) Finality**: Complete implementation with proper graph algorithms
-- **F2 Persistent Homology**: Complete implementation with streaming support (3,603 lines)
-- **GUDHI Validation Suite**: Gold-standard TDA library validation (5 topological test cases)
-- **Streaming Finality Updates**: O(n) amortized incremental persistence computation
-- **Multi-axis Random Walk**: Tip selection with ultrametric weighting
-- **Deposit System**: Anti-spam deposits with refund mechanism
-- **Network Gossip**: P2P message propagation (axis-aware overlays planned)
-- **Economics Integration**: ✅ Token accounting, balance management, and API endpoints
-- **Wallet System**: ✅ Complete wallet with transactions, signing, and faucet
-- **Genesis Configuration System**: ✅ Complete genesis state management with 300.4M ADIC supply allocation
-- **Bootstrap Node Support**: ✅ Network initialization, genesis.json creation, and validation
-- **Genesis Hash Validation**: ✅ Canonical hash verification prevents network splits
-- **P2P Update System**: ✅ Distributed binary updates with cryptographic verification
-- **Swarm Analytics**: ✅ Network-wide performance monitoring
-- **Version Management**: ✅ Automatic version syncing via CARGO_PKG_VERSION
-- **Governance System**: ✅ Quadratic voting (√Rmax), 19 parameters, treasury execution
-- **Storage Market**: ✅ JITCA compilation, PoSt verification, cross-chain settlement
-- **PoUW Framework**: ✅ VRF worker selection, quorum validation, dispute resolution
-- **BLS Threshold Crypto**: ✅ DKG + threshold signatures for governance/PoUW receipts
-- **VRF Randomness**: ✅ Commit-reveal protocol for unpredictable worker selection
-- **Bech32 Addresses**: ✅ Privacy-preserving adic1... addresses (no raw public keys exposed)
-- **Wallet v4**: ✅ XSalsa20-Poly1305 AEAD + Argon2id KDF (production-grade encryption)
+### ✅ Application Layer
+- **Storage Market**: JITCA compilation, PoSt verification, intent matching
+- **PoUW Framework**: VRF worker selection, quorum validation, disputes
+
+### ✅ Infrastructure (Operational)
+- **Network Gossip**: P2P message propagation with axis-aware overlays
+- **Genesis System**: Canonical state with 300.4M ADIC supply
+- **Bootstrap Nodes**: Network initialization, genesis.json manifest
+- **P2P Updates**: Distributed binary updates with verification
+- **Wallet v4**: XSalsa20-Poly1305 + Argon2id, Bech32 addresses
+- **Economics API**: Token accounting, balance management
 
 ### ❌ Not Implemented
-- **L1 Anchoring**: Genesis timestamping to Ethereum/Bitcoin (designed, not integrated)
+- **L1 Anchoring**: Ethereum/Bitcoin timestamping (designed, not integrated)
+- **Cross-chain Settlement**: HTLC/adaptor signatures (not implemented)
 - **Parameter Sweeps**: Empirical optimization of (ρ, q, k, D, Δ)
 
 ## Quick Start
