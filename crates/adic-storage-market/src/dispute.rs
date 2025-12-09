@@ -19,16 +19,19 @@
 //! - **Quorum-based**: VRF-selected arbitrators vote on complex disputes
 //! - **Consensus-driven**: Leverage existing provider health/reputation data
 
-use crate::error::{Result, StorageMarketError};
-use crate::provider::ProviderHealth;
-use crate::types::{FinalityStatus, Hash, MessageHash, StorageDeal};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_economics::types::{AccountAddress, AdicAmount};
 use adic_types::Signature;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
+
+use crate::{
+    error::{Result, StorageMarketError},
+    provider::ProviderHealth,
+    types::{FinalityStatus, Hash, MessageHash, StorageDeal},
+};
 
 /// Dispute types
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash)]
@@ -411,18 +414,14 @@ impl DisputeManager {
         );
 
         // Update dispute state
-        self.disputes
-            .write()
-            .await
-            .get_mut(dispute_id)
-            .unwrap()
-            .resolution = Some(resolution.clone());
-        self.disputes
-            .write()
-            .await
-            .get_mut(dispute_id)
-            .unwrap()
-            .status = DisputeStatus::Resolved;
+        {
+            let mut disputes = self.disputes.write().await;
+            let dispute = disputes
+                .get_mut(dispute_id)
+                .expect("dispute exists after earlier lookup");
+            dispute.resolution = Some(resolution.clone());
+            dispute.status = DisputeStatus::Resolved;
+        }
 
         info!(
             "Dispute {} resolved automatically: {:?}",
@@ -564,18 +563,14 @@ impl DisputeManager {
         resolution.quorum_votes = quorum_votes.iter().map(|(_, ruling)| *ruling).collect();
 
         // Update dispute state
-        self.disputes
-            .write()
-            .await
-            .get_mut(dispute_id)
-            .unwrap()
-            .resolution = Some(resolution.clone());
-        self.disputes
-            .write()
-            .await
-            .get_mut(dispute_id)
-            .unwrap()
-            .status = DisputeStatus::Resolved;
+        {
+            let mut disputes = self.disputes.write().await;
+            let dispute = disputes
+                .get_mut(dispute_id)
+                .expect("dispute exists after earlier lookup");
+            dispute.resolution = Some(resolution.clone());
+            dispute.status = DisputeStatus::Resolved;
+        }
 
         info!(
             "Dispute {} resolved via quorum: {:?} ({} votes)",

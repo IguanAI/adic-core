@@ -1,9 +1,13 @@
+use std::sync::Arc;
+
 use adic_app_common::escrow::EscrowManager;
 use adic_consensus::ReputationTracker;
 use adic_crypto::Keypair;
-use adic_economics::storage::MemoryStorage;
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
+use adic_economics::{
+    storage::MemoryStorage,
+    types::{AccountAddress, AdicAmount},
+    BalanceManager,
+};
 /// Basic usage example for ADIC PoUW Framework
 ///
 /// This example demonstrates:
@@ -18,7 +22,6 @@ use adic_quorum::QuorumSelector;
 use adic_types::PublicKey;
 use adic_vrf::VRFService;
 use chrono::Utc;
-use std::sync::Arc;
 
 #[tokio::main]
 async fn main() -> Result<()> {

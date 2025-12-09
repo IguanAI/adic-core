@@ -6,6 +6,8 @@
 //! - Query proposals and votes
 //! - Get governance parameters
 
+use std::sync::Arc;
+
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -14,7 +16,6 @@ use axum::{
     Router,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use tracing::{debug, info, warn};
 
 use crate::node::AdicNode;
@@ -259,7 +260,11 @@ async fn list_proposals(
             .into_response();
     }
 
-    let gov_manager = state.node.governance_manager.as_ref().unwrap();
+    let gov_manager = state
+        .node
+        .governance_manager
+        .as_ref()
+        .expect("governance enabled checked above");
 
     // Get proposals (filtered by status if provided)
     let all_proposals = if let Some(status_str) = &query.status {
@@ -351,7 +356,11 @@ async fn get_proposal(
         }
     };
 
-    let gov_manager = state.node.governance_manager.as_ref().unwrap();
+    let gov_manager = state
+        .node
+        .governance_manager
+        .as_ref()
+        .expect("governance enabled checked above");
 
     // Get proposal
     match gov_manager.get_proposal(&proposal_id_bytes).await {
@@ -520,7 +529,11 @@ async fn get_proposal_votes(
         }
     };
 
-    let gov_manager = state.node.governance_manager.as_ref().unwrap();
+    let gov_manager = state
+        .node
+        .governance_manager
+        .as_ref()
+        .expect("governance enabled checked above");
 
     // Get votes for this proposal
     let votes = gov_manager.get_votes(&proposal_id_bytes).await;
@@ -554,7 +567,11 @@ async fn get_parameters(State(state): State<Arc<GovernanceApiState>>) -> impl In
             .into_response();
     }
 
-    let gov_manager = state.node.governance_manager.as_ref().unwrap();
+    let gov_manager = state
+        .node
+        .governance_manager
+        .as_ref()
+        .expect("governance enabled checked above");
     let config = gov_manager.config();
 
     let response = GovernanceParametersResponse {
@@ -607,7 +624,11 @@ async fn get_receipts(
         }
     };
 
-    let gov_manager = state.node.governance_manager.as_ref().unwrap();
+    let gov_manager = state
+        .node
+        .governance_manager
+        .as_ref()
+        .expect("governance enabled checked above");
 
     // Get receipts for this proposal
     let receipts = gov_manager.get_receipts(&proposal_id_bytes).await;

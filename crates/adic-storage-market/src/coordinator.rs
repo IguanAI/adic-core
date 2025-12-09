@@ -8,18 +8,21 @@
 //! 5. Proof cycle management
 //! 6. Payment settlement and completion
 
-use crate::error::{Result, StorageMarketError};
-use crate::intent::{IntentConfig, IntentManager};
-use crate::jitca::{JitcaCompiler, JitcaConfig};
-use crate::proof::{ProofCycleConfig, ProofCycleManager};
-use crate::types::{
-    DealActivation, FinalityStatus, ProviderAcceptance, StorageDeal, StorageDealIntent,
-    StorageDealStatus, StorageProof,
-};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_economics::{AccountAddress, BalanceManager};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
+
+use crate::{
+    error::{Result, StorageMarketError},
+    intent::{IntentConfig, IntentManager},
+    jitca::{JitcaCompiler, JitcaConfig},
+    proof::{ProofCycleConfig, ProofCycleManager},
+    types::{
+        DealActivation, FinalityStatus, ProviderAcceptance, StorageDeal, StorageDealIntent,
+        StorageDealStatus, StorageProof,
+    },
+};
 
 /// Configuration for the storage market coordinator
 #[derive(Debug, Clone)]
@@ -471,12 +474,13 @@ pub struct MarketStats {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::types::SettlementRail;
     use adic_challenges::{ChallengeConfig, ChallengeWindowManager};
     use adic_consensus::ReputationTracker;
     use adic_economics::AdicAmount;
     use adic_vrf::VRFService;
+
+    use super::*;
+    use crate::types::SettlementRail;
 
     async fn create_test_coordinator() -> StorageMarketCoordinator {
         let storage = Arc::new(adic_economics::storage::MemoryStorage::new());
@@ -484,8 +488,10 @@ mod tests {
 
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
 
-        let mut intent_config = IntentConfig::default();
-        intent_config.min_client_reputation = 0.0; // Disable reputation check for tests
+        let intent_config = IntentConfig {
+            min_client_reputation: 0.0, // Disable reputation check for tests
+            ..Default::default()
+        };
 
         let intent_manager = Arc::new(IntentManager::new(
             intent_config,

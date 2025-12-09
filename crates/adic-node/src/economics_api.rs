@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use adic_economics::{AccountAddress, AdicAmount, EconomicsEngine};
 use axum::{
     extract::{Path, Query, State},
@@ -7,7 +9,6 @@ use axum::{
     Router,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use tracing::error;
 
 #[derive(Clone)]

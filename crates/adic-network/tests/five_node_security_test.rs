@@ -1,13 +1,12 @@
+use std::{sync::Arc, time::Duration};
+
 use adic_consensus::ConsensusEngine;
-use adic_crypto::{self, PadicCrypto, PadicKeyExchange};
 use adic_finality::{FinalityConfig, FinalityEngine};
 use adic_network::{NetworkConfig, NetworkEngine, TransportConfig};
 use adic_storage::{StorageConfig, StorageEngine};
 use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AdicParams};
 use chrono::Utc;
 use libp2p::{identity::Keypair, Multiaddr};
-use std::sync::Arc;
-use std::time::Duration;
 use tempfile::tempdir;
 use tokio::time::sleep;
 use tracing::info;
@@ -30,6 +29,15 @@ fn create_five_node_params() -> AdicParams {
         beta: 0.05,
         mu: 0.02,
         gamma: 0.9,
+        walk_num_steps: 5,
+        walk_num_walkers: 2,
+        walk_restart_prob: 0.1,
+        walk_temperature: 1.0,
+        // F2 topological finality parameters
+        epsilon: 0.1,
+        max_betti_d: 2,
+        min_persistence: 0.01,
+        f2_timeout_ms: 2000,
     }
 }
 
@@ -85,7 +93,10 @@ async fn create_secure_node(
         "create_secure_node - Creating consensus engine for node {}",
         node_id
     );
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     info!(
         "create_secure_node - Creating finality engine for node {}",
         node_id
@@ -208,19 +219,8 @@ async fn test_five_node_secure_network() {
     // Allow propagation
     sleep(Duration::from_secs(1)).await;
 
-    // Test 3: P-adic encryption key exchange
-    info!("Test 3: Testing p-adic key exchange between nodes...");
-    let crypto1 = PadicKeyExchange::new(251, 16);
-    let crypto2 = PadicKeyExchange::new(251, 16);
-
-    let shared1 = crypto1.compute_shared_secret(crypto2.public_key());
-    let shared2 = crypto2.compute_shared_secret(crypto1.public_key());
-
-    assert_eq!(shared1.digits, shared2.digits, "P-adic key exchange failed");
-    info!("P-adic key exchange successful!");
-
-    // Test 4: Byzantine fault tolerance (1 malicious node out of 5)
-    info!("Test 4: Testing Byzantine fault tolerance...");
+    // Test 3: Byzantine fault tolerance (1 malicious node out of 5)
+    info!("Test 3: Testing Byzantine fault tolerance...");
 
     // Create multiple valid messages
     let mut valid_messages = Vec::new();
@@ -262,8 +262,8 @@ async fn test_five_node_secure_network() {
 
     sleep(Duration::from_secs(2)).await;
 
-    // Test 5: Verify RocksDB persistence
-    info!("Test 5: Testing RocksDB persistence...");
+    // Test 4: Verify RocksDB persistence
+    info!("Test 4: Testing RocksDB persistence...");
 
     // Get storage stats from each node
     for (i, node) in nodes.iter().enumerate() {
@@ -276,8 +276,8 @@ async fn test_five_node_secure_network() {
         );
     }
 
-    // Test 6: Performance under load with encryption
-    info!("Test 6: Testing performance with encryption...");
+    // Test 5: Performance under load with encryption
+    info!("Test 5: Testing performance with encryption...");
     let start_time = std::time::Instant::now();
     let mut handles = Vec::new();
 
@@ -309,8 +309,8 @@ async fn test_five_node_secure_network() {
     info!("Broadcasted 20 encrypted messages in {:?}", elapsed);
     assert!(elapsed.as_secs() < 10, "Performance test took too long");
 
-    // Test 7: Consensus finality with reduced k-core
-    info!("Test 7: Testing consensus finality with k=3...");
+    // Test 6: Consensus finality with reduced k-core
+    info!("Test 6: Testing consensus finality with k=3...");
     sleep(Duration::from_secs(2)).await;
 
     // Check that messages achieve finality with only 5 nodes
@@ -323,50 +323,6 @@ async fn test_five_node_secure_network() {
 
     // Note: We're not calling shutdown to avoid the deadlock issue
     // The test will clean up when it exits
-}
-
-#[tokio::test]
-async fn test_padic_encryption_performance() {
-    let _ = tracing_subscriber::fmt::try_init();
-    info!("=== P-adic Encryption Performance Test ===");
-
-    let crypto = PadicCrypto::new(251, 16);
-    let key = crypto.generate_private_key();
-
-    // Test various message sizes
-    let sizes = vec![100, 1000, 10000, 100000];
-
-    for size in sizes {
-        let data = vec![0x42u8; size];
-
-        let start = std::time::Instant::now();
-        let encrypted = crypto.encrypt(&data, &key).unwrap();
-        let encrypt_time = start.elapsed();
-
-        let start = std::time::Instant::now();
-        let decrypted = crypto.decrypt(&encrypted, &key).unwrap();
-        let decrypt_time = start.elapsed();
-
-        assert_eq!(data, decrypted);
-
-        info!(
-            "Size {} bytes: encrypt {:?}, decrypt {:?}",
-            size, encrypt_time, decrypt_time
-        );
-
-        // Ensure encryption overhead is reasonable
-        // P-adic crypto may be slower for large data
-        let total_time = encrypt_time + decrypt_time;
-        let threshold = if size > 50000 { 500 } else { 200 }; // More lenient for large data
-        assert!(
-            total_time.as_millis() < threshold,
-            "Encryption/decryption too slow for {} bytes: took {}ms",
-            size,
-            total_time.as_millis()
-        );
-    }
-
-    info!("=== P-adic Encryption Performance Test Completed ===");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

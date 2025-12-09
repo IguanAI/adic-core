@@ -1,8 +1,10 @@
-use crate::types::{AdicAmount, TransferEvent};
-use anyhow::{bail, Result};
 use std::sync::Arc;
+
+use anyhow::{bail, Result};
 use tokio::sync::RwLock;
 use tracing::info;
+
+use crate::types::{AdicAmount, TransferEvent};
 
 /// Callback for transfer events
 pub type TransferEventCallback = Arc<dyn Fn(TransferEvent) + Send + Sync>;

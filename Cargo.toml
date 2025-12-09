@@ -22,7 +22,7 @@ exclude = [
 resolver = "2"
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 authors = ["ADIC Core Team"]
 license = "MIT"
@@ -41,12 +41,13 @@ prost-types = "0.13"
 
 # Cryptography
 blake3 = "1.5"
+sha2 = "0.10"
 ed25519-dalek = { version = "2.1", features = ["serde"] }
 rand = "0.8"
 hex = "0.4"
 
 # Storage
-rocksdb = "0.22"
+rocksdb = "0.24"
 
 # Networking
 # SECURITY: Minimized libp2p features to reduce attack surface
@@ -87,6 +88,10 @@ chrono = { version = "0.4", features = ["serde"] }
 # Benchmarking
 criterion = "0.5"
 
+# Examples need direct dependencies
+[workspace.metadata.examples]
+# Example: anchor_genesis requires ethereum-anchor feature on adic-finality
+
 [profile.release]
 opt-level = 3
 lto = true
@@ -97,3 +102,9 @@ panic = "abort"     # Abort on panic instead of unwinding (smaller binary + fast
 [profile.bench]
 inherits = "release"
 debug = true
+
+# Patch threshold_crypto to use version with 'failure' replaced by 'thiserror'
+# See: https://github.com/poanetwork/threshold_crypto/commit/a7fbfa45
+# Remove this patch when threshold_crypto 0.5+ is released to crates.io
+[patch.crates-io]
+threshold_crypto = { git = "https://github.com/poanetwork/threshold_crypto", branch = "master" }

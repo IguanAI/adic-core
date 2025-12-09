@@ -3,19 +3,22 @@
 //! Connects the quorum selection system (adic-quorum) with PoUW epoch committee certificates.
 //! This module generates ODCCommitteeCert instances from VRF-based quorum selection results.
 
-use crate::bls_coordinator::{BLSCoordinator, SigningRequestId, DST_COMMITTEE_CERT};
-use crate::dkg_manager::DKGManager;
-use crate::types::{AxisStats, ODCCommitteeCert};
-use crate::{PoUWError, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_app_common::NetworkMetadataRegistry;
 use adic_consensus::ReputationTracker;
 use adic_crypto::{BLSSignature, ThresholdConfig};
 use adic_quorum::{QuorumConfig, QuorumSelector};
 use adic_types::PublicKey;
 use adic_vrf::VRFService;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tracing::{info, warn};
+
+use crate::{
+    bls_coordinator::{BLSCoordinator, SigningRequestId, DST_COMMITTEE_CERT},
+    dkg_manager::DKGManager,
+    types::{AxisStats, ODCCommitteeCert},
+    PoUWError, Result,
+};
 
 /// Configuration for committee certificate generation
 #[derive(Debug, Clone)]
@@ -571,8 +574,9 @@ impl AggregatorSelector {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_vrf::VRFConfig;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_generate_committee_certificate() {

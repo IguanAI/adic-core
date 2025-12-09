@@ -6,12 +6,13 @@
 //! - Deterministic message hashing
 //! - End-to-end governance flows
 
+use std::sync::Arc;
+
 use adic_governance::{
     GovernanceProposal, GovernanceVote, OverlapPenaltyTracker, ProposalClass, VotingEngine,
 };
 use adic_types::{canonical_hash, to_canonical_json, verify_canonical_match, PublicKey};
 use chrono::Utc;
-use std::sync::Arc;
 
 #[tokio::test]
 async fn test_canonical_json_deterministic_proposal_ids() {
@@ -421,9 +422,10 @@ fn test_canonical_json_number_format_consistency() {
         zero: i32,
     }
 
+    #[allow(clippy::approx_constant)]
     let nums = Numbers {
         int: 42,
-        float: 3.14159,
+        float: 3.14159, // Intentionally not std::f64::consts::PI - testing specific float serialization
         zero: 0,
     };
 

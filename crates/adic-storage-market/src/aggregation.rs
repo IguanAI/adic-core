@@ -16,15 +16,18 @@
 //! 1. **BatchedStorageProof**: Multiple deals + epochs in one message
 //! 2. **CheckpointProof**: Periodic checkpoint (every 1000 epochs)
 
-use crate::error::{Result, StorageMarketError};
-use crate::types::{FinalityStatus, Hash, MerkleProof, MessageHash};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_economics::types::{AccountAddress, AdicAmount};
 use adic_types::Signature;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::info;
+
+use crate::{
+    error::{Result, StorageMarketError},
+    types::{FinalityStatus, Hash, MerkleProof, MessageHash},
+};
 
 /// Individual proof within a batch
 #[derive(Debug, Clone, Serialize, Deserialize)]

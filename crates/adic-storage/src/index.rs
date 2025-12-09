@@ -1,6 +1,9 @@
+use std::{
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    sync::Arc,
+};
+
 use adic_types::{AdicMessage, MessageId};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::Arc;
 use tokio::sync::RwLock;
 
 // Type aliases for complex types
@@ -77,11 +80,7 @@ impl MessageIndex {
         drop(by_axis);
 
         // Calculate and store depth
-        let depth = if parent_depths.is_empty() {
-            0
-        } else {
-            parent_depths.iter().max().unwrap() + 1
-        };
+        let depth = parent_depths.iter().max().map(|d| d + 1).unwrap_or(0);
 
         let mut depths = self.depths.write().await;
         depths.insert(msg_id, depth);
@@ -263,7 +262,7 @@ impl TipManager {
     pub async fn get_tips_by_score(&self) -> Vec<(MessageId, f64)> {
         let scores = self.tip_scores.read().await;
         let mut tips: Vec<_> = scores.iter().map(|(&id, &score)| (id, score)).collect();
-        tips.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+        tips.sort_by(|a, b| b.1.total_cmp(&a.1));
         tips
     }
 
@@ -317,9 +316,10 @@ impl TipManager {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, PublicKey, QpDigits};
     use chrono::Utc;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_message_index() {

@@ -59,6 +59,14 @@ fn test_adic_params_custom() {
         beta: 0.3,
         mu: 0.5,
         gamma: 0.95,
+        walk_num_steps: 15,
+        walk_num_walkers: 3,
+        walk_restart_prob: 0.1,
+        walk_temperature: 1.0,
+        epsilon: 0.1,
+        max_betti_d: 2,
+        min_persistence: 0.01,
+        f2_timeout_ms: 2000,
     };
 
     assert_eq!(params.p, 5);
@@ -91,6 +99,14 @@ fn test_adic_params_edge_cases() {
         beta: 0.0,
         mu: 0.0,
         gamma: 0.0,
+        walk_num_steps: 1,
+        walk_num_walkers: 1,
+        walk_restart_prob: 0.0,
+        walk_temperature: 0.1,
+        epsilon: 0.0,
+        max_betti_d: 0,
+        min_persistence: 0.0,
+        f2_timeout_ms: 0,
     };
 
     let json = serde_json::to_string(&min_params).unwrap();
@@ -114,6 +130,14 @@ fn test_adic_params_edge_cases() {
         beta: 0.999999,
         mu: 100000.0,
         gamma: 0.999999,
+        walk_num_steps: 1000,
+        walk_num_walkers: 100,
+        walk_restart_prob: 0.5,
+        walk_temperature: 10.0,
+        epsilon: 0.999,
+        max_betti_d: 1000,
+        min_persistence: 0.999,
+        f2_timeout_ms: 100000,
     };
 
     let json = serde_json::to_string(&large_params).unwrap();
@@ -241,7 +265,11 @@ fn test_adic_params_partial_deserialization() {
         "alpha": 1.0,
         "beta": 1.0,
         "mu": 1.0,
-        "gamma": 0.9
+        "gamma": 0.9,
+        "walk_num_steps": 15,
+        "walk_num_walkers": 3,
+        "walk_restart_prob": 0.1,
+        "walk_temperature": 1.0
     }"#;
 
     let params: AdicParams = serde_json::from_str(minimal_json).unwrap();

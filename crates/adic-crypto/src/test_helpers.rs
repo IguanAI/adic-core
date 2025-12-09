@@ -60,6 +60,7 @@ pub fn create_diverse_parent_features(
 }
 
 /// Generate corrupted encrypted data for testing error handling
+#[allow(dead_code)]
 pub fn corrupt_encrypted_data(data: &[u8], corruption_type: CorruptionType) -> Vec<u8> {
     let mut corrupted = data.to_vec();
 

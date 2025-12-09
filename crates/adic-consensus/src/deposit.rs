@@ -1,7 +1,7 @@
+use std::{collections::HashMap, sync::Arc};
+
 use adic_economics::{AccountAddress, AdicAmount, BalanceManager};
 use adic_types::{AdicError, MessageId, PublicKey, Result};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
 
@@ -459,8 +459,9 @@ impl DepositManager {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_economics::storage::MemoryStorage;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_deposit_lifecycle() {

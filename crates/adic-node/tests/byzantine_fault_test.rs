@@ -1,9 +1,10 @@
+use std::sync::Arc;
+
 use adic_consensus::ConsensusEngine;
 use adic_crypto::Keypair;
 use adic_node::{AdicNode, NodeConfig};
 use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AdicParams, AxisPhi, MessageId, QpDigits};
 use chrono::Utc;
-use std::sync::Arc;
 
 /// Helper to create a test node with in-memory storage
 async fn create_test_node(node_id: u8) -> Arc<AdicNode> {
@@ -191,7 +192,16 @@ async fn test_byzantine_signature_attack() {
         .unwrap();
 
     // The consensus engine should detect and handle invalid signatures
-    let consensus = ConsensusEngine::new(AdicParams::default(), node.storage.clone());
+    let consensus = ConsensusEngine::new_standalone(AdicParams::default(), node.storage.clone());
+
+    // Seed balance for the malicious proposer (required per Yellow Paper §6.1)
+    use adic_economics::types::{AccountAddress, AdicAmount};
+    let proposer_addr = AccountAddress::from_public_key(malicious_keypair.public_key());
+    consensus
+        .balance_manager()
+        .credit(proposer_addr, AdicAmount::from_adic(1.0))
+        .await
+        .unwrap();
 
     // First escrow a deposit for the message (required before validation)
     consensus
@@ -286,13 +296,13 @@ async fn test_byzantine_reputation_manipulation() {
     // Try to manipulate reputation by creating self-referencing reputation cycles
     // This simulates an attacker trying to boost their own reputation
 
-    let consensus = ConsensusEngine::new(AdicParams::default(), node.storage.clone());
+    let consensus = ConsensusEngine::new_standalone(AdicParams::default(), node.storage.clone());
     let attacker_pk = *malicious_keypair.public_key();
 
     // Attempt to artificially boost reputation
     consensus
         .reputation
-        .good_update(&attacker_pk, 100.0, 1)
+        .good_update_def6_1(&attacker_pk, 1.0)
         .await; // Huge boost
     let boosted_reputation = consensus.reputation.get_reputation(&attacker_pk).await;
 

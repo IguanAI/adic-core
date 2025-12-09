@@ -74,6 +74,7 @@ pub mod lifecycle;
 pub mod metrics;
 pub mod overlap_penalties;
 pub mod parameters;
+pub mod sybil_slashing;
 pub mod treasury;
 pub mod types;
 pub mod voting;
@@ -92,6 +93,7 @@ pub use overlap_penalties::OverlapPenaltyTracker;
 pub use parameters::{
     GovernanceClass, Parameter, ParameterRegistry, ParameterType, ValidationRule,
 };
+pub use sybil_slashing::{SybilSlashingConfig, SybilSlashingCoordinator};
 pub use treasury::{GrantState, GrantStatus, TreasuryExecutor};
 pub use types::{
     AxisAction, AxisCatalogChange, Ballot, GovernanceProposal, GovernanceReceipt, GovernanceVote,

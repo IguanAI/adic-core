@@ -8,9 +8,12 @@ pub mod reduction;
 pub mod simplex;
 pub mod streaming;
 
-pub use adic_complex::AdicComplexBuilder;
+pub use adic_complex::{AdicComplexBuilder, SimplexWeightParams};
 pub use bottleneck::bottleneck_distance;
-pub use f2_finality::{F2Config, F2FinalityChecker, F2Result};
+pub use f2_finality::{
+    compute_future_cone, update_future_cone, CandidateFinalityState, F2Config, F2FinalityChecker,
+    F2Result,
+};
 pub use finality_method::FinalityMethod;
 pub use matrix::BoundaryMatrix;
 pub use persistence::{PersistenceData, PersistenceDiagram, PersistenceInterval};

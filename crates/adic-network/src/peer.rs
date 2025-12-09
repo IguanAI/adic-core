@@ -1,7 +1,11 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
+use adic_math::distance::padic_distance;
+use adic_types::{features::QpDigits, AdicError, PublicKey, Result};
 use libp2p::{
     identity::Keypair,
     kad::{store::MemoryStore, Behaviour as Kademlia, Config as KademliaConfig},
@@ -10,9 +14,6 @@ use libp2p::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, RwLock};
 use tracing::{debug, info, warn};
-
-use adic_math::distance::padic_distance;
-use adic_types::{features::QpDigits, AdicError, PublicKey, Result};
 
 #[derive(Debug, Clone)]
 pub struct PeerInfo {
@@ -30,6 +31,40 @@ pub struct PeerInfo {
     pub asn: Option<u32>,
     /// Self-reported region from handshake (optional, unvalidated)
     pub region: Option<String>,
+    /// Trust verification status
+    pub trust_status: PeerTrustStatus,
+}
+
+/// Trust verification status for a peer
+#[derive(Debug, Clone, Default)]
+pub struct PeerTrustStatus {
+    /// Whether the peer passed PoW challenge during handshake
+    pub pow_verified: bool,
+    /// Whether the peer has a valid genesis attestation
+    pub genesis_attestation_verified: bool,
+    /// Epoch of the verified genesis attestation
+    pub attestation_epoch: Option<u64>,
+    /// When the attestation was verified
+    pub attestation_verified_at: Option<Instant>,
+}
+
+impl PeerTrustStatus {
+    /// Check if peer has full trust verification
+    pub fn is_fully_verified(&self) -> bool {
+        self.pow_verified && self.genesis_attestation_verified
+    }
+
+    /// Get a trust score (0.0 - 1.0)
+    pub fn trust_score(&self) -> f64 {
+        let mut score = 0.0;
+        if self.pow_verified {
+            score += 0.4; // 40% for passing PoW
+        }
+        if self.genesis_attestation_verified {
+            score += 0.6; // 60% for valid attestation
+        }
+        score
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -57,16 +92,19 @@ pub struct PeerScore {
     pub reputation_weight: f64,
     pub uptime_weight: f64,
     pub validity_weight: f64,
+    /// Weight for trust verification (PoW + attestation)
+    pub trust_weight: f64,
 }
 
 impl Default for PeerScore {
     fn default() -> Self {
         Self {
-            latency_weight: 0.25,
-            bandwidth_weight: 0.20,
-            reputation_weight: 0.30,
-            uptime_weight: 0.15,
+            latency_weight: 0.20,
+            bandwidth_weight: 0.15,
+            reputation_weight: 0.25,
+            uptime_weight: 0.10,
             validity_weight: 0.10,
+            trust_weight: 0.20, // Trust verification is important
         }
     }
 }
@@ -317,6 +355,10 @@ impl PeerManager {
             score += validity_score * self.scoring.validity_weight;
         }
 
+        // Trust verification score (PoW + genesis attestation)
+        let trust_score = peer_info.trust_status.trust_score();
+        score += trust_score * self.scoring.trust_weight;
+
         score
     }
 
@@ -416,7 +458,7 @@ impl PeerManager {
             }
         }
 
-        peer_scores.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+        peer_scores.sort_by(|a, b| b.1.total_cmp(&a.1));
         peer_scores
             .into_iter()
             .take(count)
@@ -439,7 +481,7 @@ impl PeerManager {
             }
         }
 
-        peer_distances.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+        peer_distances.sort_by(|a, b| a.1.total_cmp(&b.1));
         peer_distances
             .into_iter()
             .take(count)
@@ -635,6 +677,108 @@ impl PeerManager {
         Ok(())
     }
 
+    /// Update peer trust verification status
+    ///
+    /// Called after successful PoW challenge-response and/or genesis attestation verification.
+    pub async fn update_peer_trust_status(
+        &self,
+        peer_id: &PeerId,
+        pow_verified: bool,
+        attestation_verified: bool,
+        attestation_epoch: Option<u64>,
+    ) -> Result<()> {
+        let mut peers = self.peers.write().await;
+        if let Some(peer) = peers.get_mut(peer_id) {
+            let old_trust_score = peer.trust_status.trust_score();
+
+            peer.trust_status.pow_verified = pow_verified;
+            peer.trust_status.genesis_attestation_verified = attestation_verified;
+            peer.trust_status.attestation_epoch = attestation_epoch;
+
+            if attestation_verified {
+                peer.trust_status.attestation_verified_at = Some(Instant::now());
+            }
+
+            peer.last_seen = Instant::now();
+
+            let new_trust_score = peer.trust_status.trust_score();
+
+            info!(
+                peer_id = %peer_id,
+                pow_verified = pow_verified,
+                attestation_verified = attestation_verified,
+                attestation_epoch = ?attestation_epoch,
+                trust_score_before = old_trust_score,
+                trust_score_after = new_trust_score,
+                fully_verified = peer.trust_status.is_fully_verified(),
+                "🔐 Peer trust status updated"
+            );
+        }
+        Ok(())
+    }
+
+    /// Mark peer as PoW verified (called after successful PoW challenge-response)
+    pub async fn mark_peer_pow_verified(&self, peer_id: &PeerId) -> Result<()> {
+        let mut peers = self.peers.write().await;
+        if let Some(peer) = peers.get_mut(peer_id) {
+            peer.trust_status.pow_verified = true;
+            peer.last_seen = Instant::now();
+
+            debug!(
+                peer_id = %peer_id,
+                trust_score = peer.trust_status.trust_score(),
+                "⚡ Peer PoW verified"
+            );
+        }
+        Ok(())
+    }
+
+    /// Mark peer as having valid genesis attestation
+    pub async fn mark_peer_attestation_verified(&self, peer_id: &PeerId, epoch: u64) -> Result<()> {
+        let mut peers = self.peers.write().await;
+        if let Some(peer) = peers.get_mut(peer_id) {
+            peer.trust_status.genesis_attestation_verified = true;
+            peer.trust_status.attestation_epoch = Some(epoch);
+            peer.trust_status.attestation_verified_at = Some(Instant::now());
+            peer.last_seen = Instant::now();
+
+            debug!(
+                peer_id = %peer_id,
+                epoch = epoch,
+                trust_score = peer.trust_status.trust_score(),
+                fully_verified = peer.trust_status.is_fully_verified(),
+                "📜 Peer genesis attestation verified"
+            );
+        }
+        Ok(())
+    }
+
+    /// Get peers that are fully verified (PoW + attestation)
+    pub async fn get_fully_verified_peers(&self) -> Vec<PeerId> {
+        let peers = self.peers.read().await;
+        peers
+            .iter()
+            .filter(|(_, info)| {
+                info.connection_state == ConnectionState::Connected
+                    && info.trust_status.is_fully_verified()
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Get peers that lack trust verification
+    pub async fn get_unverified_peers(&self) -> Vec<PeerId> {
+        let peers = self.peers.read().await;
+        peers
+            .iter()
+            .filter(|(_, info)| {
+                info.connection_state == ConnectionState::Connected
+                    && !info.trust_status.is_fully_verified()
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     /// Check if a peer is considered alive based on last_seen timestamp
     ///
     /// A peer is considered alive if it was seen within the last `max_age` duration.
@@ -709,13 +853,15 @@ impl PeerManager {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use libp2p::identity::Keypair;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_peer_manager_creation() {
-        use crate::deposit_verifier::RealDepositVerifier;
         use adic_consensus::{DepositManager, DEFAULT_DEPOSIT_AMOUNT};
+
+        use crate::deposit_verifier::RealDepositVerifier;
 
         let keypair = Keypair::generate_ed25519();
         let deposit_mgr = Arc::new(DepositManager::new(DEFAULT_DEPOSIT_AMOUNT));
@@ -728,8 +874,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_peer_scoring() {
-        use crate::deposit_verifier::RealDepositVerifier;
         use adic_consensus::{DepositManager, DEFAULT_DEPOSIT_AMOUNT};
+
+        use crate::deposit_verifier::RealDepositVerifier;
 
         let keypair = Keypair::generate_ed25519();
         let deposit_mgr = Arc::new(DepositManager::new(DEFAULT_DEPOSIT_AMOUNT));
@@ -753,16 +900,48 @@ mod tests {
             padic_location: None,
             asn: None,
             region: None,
+            trust_status: PeerTrustStatus::default(),
         };
 
         let score = manager.calculate_peer_score(&peer_info).await;
         assert!(score > 0.0 && score <= 1.0);
+
+        // Test with fully verified peer
+        let verified_peer = PeerInfo {
+            peer_id: PeerId::random(),
+            addresses: vec![],
+            public_key: PublicKey::from_bytes([1; 32]),
+            reputation_score: 50.0,
+            latency_ms: Some(20),
+            bandwidth_mbps: Some(50.0),
+            last_seen: Instant::now(),
+            connection_state: ConnectionState::Connected,
+            message_stats: MessageStats {
+                messages_validated: 90,
+                messages_invalid: 10,
+                ..Default::default()
+            },
+            padic_location: None,
+            asn: None,
+            region: None,
+            trust_status: PeerTrustStatus {
+                pow_verified: true,
+                genesis_attestation_verified: true,
+                attestation_epoch: Some(1),
+                attestation_verified_at: Some(Instant::now()),
+            },
+        };
+
+        let verified_score = manager.calculate_peer_score(&verified_peer).await;
+        // Verified peer should score higher due to trust_weight
+        assert!(verified_score > score);
     }
 
     #[tokio::test]
     async fn test_update_peer_connection_state() {
-        use crate::deposit_verifier::RealDepositVerifier;
         use adic_consensus::{DepositManager, DEFAULT_DEPOSIT_AMOUNT};
+
+        use crate::deposit_verifier::RealDepositVerifier;
 
         let keypair = Keypair::generate_ed25519();
         let deposit_mgr = Arc::new(DepositManager::new(DEFAULT_DEPOSIT_AMOUNT));
@@ -783,6 +962,7 @@ mod tests {
             padic_location: None,
             asn: None,
             region: None,
+            trust_status: PeerTrustStatus::default(),
         };
 
         let peer_id = peer_info.peer_id;
@@ -807,8 +987,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_disconnected_peers() {
-        use crate::deposit_verifier::RealDepositVerifier;
         use adic_consensus::{DepositManager, DEFAULT_DEPOSIT_AMOUNT};
+
+        use crate::deposit_verifier::RealDepositVerifier;
 
         let keypair = Keypair::generate_ed25519();
         let deposit_mgr = Arc::new(DepositManager::new(DEFAULT_DEPOSIT_AMOUNT));
@@ -836,6 +1017,7 @@ mod tests {
                 padic_location: None,
                 asn: None,
                 region: None,
+                trust_status: PeerTrustStatus::default(),
             };
 
             manager.add_peer(peer_info).await.unwrap();
@@ -847,8 +1029,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_mark_peer_as_important() {
-        use crate::deposit_verifier::RealDepositVerifier;
         use adic_consensus::{DepositManager, DEFAULT_DEPOSIT_AMOUNT};
+
+        use crate::deposit_verifier::RealDepositVerifier;
 
         let keypair = Keypair::generate_ed25519();
         let deposit_mgr = Arc::new(DepositManager::new(DEFAULT_DEPOSIT_AMOUNT));
@@ -869,6 +1052,7 @@ mod tests {
             padic_location: None,
             asn: None,
             region: None,
+            trust_status: PeerTrustStatus::default(),
         };
 
         let peer_id = peer_info.peer_id;
@@ -882,9 +1066,11 @@ mod tests {
 
     #[tokio::test]
     async fn test_cleanup_stale_peers() {
-        use crate::deposit_verifier::RealDepositVerifier;
-        use adic_consensus::{DepositManager, DEFAULT_DEPOSIT_AMOUNT};
         use std::time::Duration;
+
+        use adic_consensus::{DepositManager, DEFAULT_DEPOSIT_AMOUNT};
+
+        use crate::deposit_verifier::RealDepositVerifier;
 
         let keypair = Keypair::generate_ed25519();
         let deposit_mgr = Arc::new(DepositManager::new(DEFAULT_DEPOSIT_AMOUNT));
@@ -905,6 +1091,7 @@ mod tests {
             padic_location: None,
             asn: None,
             region: None,
+            trust_status: PeerTrustStatus::default(),
         };
 
         // Manually set last_seen to past (simulating stale peer)
@@ -917,5 +1104,104 @@ mod tests {
 
         // Peer should be removed
         assert!(manager.get_peer(&peer_id).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_peer_trust_status() {
+        use adic_consensus::{DepositManager, DEFAULT_DEPOSIT_AMOUNT};
+
+        use crate::deposit_verifier::RealDepositVerifier;
+
+        let keypair = Keypair::generate_ed25519();
+        let deposit_mgr = Arc::new(DepositManager::new(DEFAULT_DEPOSIT_AMOUNT));
+        let verifier: Arc<dyn DepositVerifier> = Arc::new(RealDepositVerifier::new(deposit_mgr));
+        let manager = PeerManager::new(&keypair, 100, verifier);
+
+        // Add a peer with default trust status
+        let peer_info = PeerInfo {
+            peer_id: PeerId::random(),
+            addresses: vec![],
+            public_key: PublicKey::from_bytes([1; 32]),
+            reputation_score: 50.0,
+            latency_ms: Some(20),
+            bandwidth_mbps: Some(50.0),
+            last_seen: Instant::now(),
+            connection_state: ConnectionState::Connected,
+            message_stats: MessageStats::default(),
+            padic_location: None,
+            asn: None,
+            region: None,
+            trust_status: PeerTrustStatus::default(),
+        };
+
+        let peer_id = peer_info.peer_id;
+        manager.add_peer(peer_info).await.unwrap();
+
+        // Initially not verified
+        let unverified = manager.get_unverified_peers().await;
+        assert_eq!(unverified.len(), 1);
+        let fully_verified = manager.get_fully_verified_peers().await;
+        assert_eq!(fully_verified.len(), 0);
+
+        // Mark PoW verified
+        manager.mark_peer_pow_verified(&peer_id).await.unwrap();
+        let peer = manager.get_peer(&peer_id).await.unwrap();
+        assert!(peer.trust_status.pow_verified);
+        assert!(!peer.trust_status.genesis_attestation_verified);
+        assert!(!peer.trust_status.is_fully_verified());
+
+        // Still unverified (need both PoW and attestation)
+        let unverified = manager.get_unverified_peers().await;
+        assert_eq!(unverified.len(), 1);
+
+        // Mark attestation verified
+        manager
+            .mark_peer_attestation_verified(&peer_id, 1)
+            .await
+            .unwrap();
+        let peer = manager.get_peer(&peer_id).await.unwrap();
+        assert!(peer.trust_status.pow_verified);
+        assert!(peer.trust_status.genesis_attestation_verified);
+        assert_eq!(peer.trust_status.attestation_epoch, Some(1));
+        assert!(peer.trust_status.is_fully_verified());
+        assert!(peer.trust_status.attestation_verified_at.is_some());
+
+        // Now fully verified
+        let unverified = manager.get_unverified_peers().await;
+        assert_eq!(unverified.len(), 0);
+        let fully_verified = manager.get_fully_verified_peers().await;
+        assert_eq!(fully_verified.len(), 1);
+        assert_eq!(fully_verified[0], peer_id);
+    }
+
+    #[tokio::test]
+    async fn test_trust_score_calculation() {
+        let default_trust = PeerTrustStatus::default();
+        assert_eq!(default_trust.trust_score(), 0.0);
+
+        let pow_only = PeerTrustStatus {
+            pow_verified: true,
+            genesis_attestation_verified: false,
+            attestation_epoch: None,
+            attestation_verified_at: None,
+        };
+        assert_eq!(pow_only.trust_score(), 0.4);
+
+        let attestation_only = PeerTrustStatus {
+            pow_verified: false,
+            genesis_attestation_verified: true,
+            attestation_epoch: Some(1),
+            attestation_verified_at: Some(Instant::now()),
+        };
+        assert_eq!(attestation_only.trust_score(), 0.6);
+
+        let fully_verified = PeerTrustStatus {
+            pow_verified: true,
+            genesis_attestation_verified: true,
+            attestation_epoch: Some(1),
+            attestation_verified_at: Some(Instant::now()),
+        };
+        assert_eq!(fully_verified.trust_score(), 1.0);
+        assert!(fully_verified.is_fully_verified());
     }
 }

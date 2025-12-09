@@ -1,14 +1,11 @@
+use std::{path::Path, sync::Arc, time::Instant};
+
+use adic_types::{AdicMessage, MessageId, PublicKey};
 use async_trait::async_trait;
 use rocksdb::{IteratorMode, Options, WriteBatch, DB};
-use std::path::Path;
-use std::sync::Arc;
-use std::time::Instant;
 use tracing::{error, warn};
 
-use crate::backend::StorageStats;
-use crate::key_prefix::*;
-use crate::{StorageBackend, StorageError};
-use adic_types::{AdicMessage, MessageId, PublicKey};
+use crate::{backend::StorageStats, key_prefix::*, StorageBackend, StorageError};
 
 type Result<T> = std::result::Result<T, StorageError>;
 
@@ -276,7 +273,9 @@ impl StorageBackend for RocksBackend {
 
             // Extract message ID from binary key (skip 10-byte prefix)
             if key.len() >= PREFIX_LEN + 32 {
-                let id_bytes: [u8; 32] = key[PREFIX_LEN..PREFIX_LEN + 32].try_into().unwrap();
+                let id_bytes: [u8; 32] = key[PREFIX_LEN..PREFIX_LEN + 32]
+                    .try_into()
+                    .expect("slice length verified above");
                 let id = MessageId::from_bytes(id_bytes);
                 message_ids.push(id);
             }
@@ -336,8 +335,9 @@ impl StorageBackend for RocksBackend {
             // Extract child ID from binary key (skip prefix + parent_id)
             let child_offset = PREFIX_LEN + 32;
             if key.len() >= child_offset + 32 {
-                let child_bytes: [u8; 32] =
-                    key[child_offset..child_offset + 32].try_into().unwrap();
+                let child_bytes: [u8; 32] = key[child_offset..child_offset + 32]
+                    .try_into()
+                    .expect("slice length verified above");
                 let child = MessageId::from_bytes(child_bytes);
                 children.push(child);
             }
@@ -368,8 +368,9 @@ impl StorageBackend for RocksBackend {
             // Extract parent ID from binary key (skip prefix + child_id)
             let parent_offset = PREFIX_LEN + 32;
             if key.len() >= parent_offset + 32 {
-                let parent_bytes: [u8; 32] =
-                    key[parent_offset..parent_offset + 32].try_into().unwrap();
+                let parent_bytes: [u8; 32] = key[parent_offset..parent_offset + 32]
+                    .try_into()
+                    .expect("slice length verified above");
                 let parent = MessageId::from_bytes(parent_bytes);
                 parents.push(parent);
             }
@@ -409,7 +410,9 @@ impl StorageBackend for RocksBackend {
 
             // Extract tip ID from binary key (skip 10-byte prefix)
             if key.len() >= PREFIX_LEN + 32 {
-                let id_bytes: [u8; 32] = key[PREFIX_LEN..PREFIX_LEN + 32].try_into().unwrap();
+                let id_bytes: [u8; 32] = key[PREFIX_LEN..PREFIX_LEN + 32]
+                    .try_into()
+                    .expect("slice length verified above");
                 let id = MessageId::from_bytes(id_bytes);
                 tips.push(id);
             }
@@ -530,7 +533,9 @@ impl StorageBackend for RocksBackend {
             // Extract message ID from binary key (skip prefix + conflict_id)
             let msg_offset = PREFIX_LEN + conflict_id.len();
             if key.len() >= msg_offset + 32 {
-                let msg_bytes: [u8; 32] = key[msg_offset..msg_offset + 32].try_into().unwrap();
+                let msg_bytes: [u8; 32] = key[msg_offset..msg_offset + 32]
+                    .try_into()
+                    .expect("slice length verified above");
                 let id = MessageId::from_bytes(msg_bytes);
                 messages.push(id);
             }
@@ -574,7 +579,9 @@ impl StorageBackend for RocksBackend {
             // Extract message ID from binary key (skip prefix + axis + ball_id)
             let msg_offset = PREFIX_LEN + 4 + ball_id.len();
             if key.len() >= msg_offset + 32 {
-                let msg_bytes: [u8; 32] = key[msg_offset..msg_offset + 32].try_into().unwrap();
+                let msg_bytes: [u8; 32] = key[msg_offset..msg_offset + 32]
+                    .try_into()
+                    .expect("slice length verified above");
                 let id = MessageId::from_bytes(msg_bytes);
                 messages.push(id);
             }
@@ -698,7 +705,9 @@ impl StorageBackend for RocksBackend {
 
             // Extract MessageId from binary key (skip 10-byte prefix)
             if key.len() >= PREFIX_LEN + 32 {
-                let id_bytes: [u8; 32] = key[PREFIX_LEN..PREFIX_LEN + 32].try_into().unwrap();
+                let id_bytes: [u8; 32] = key[PREFIX_LEN..PREFIX_LEN + 32]
+                    .try_into()
+                    .expect("slice length verified above");
                 let msg_id = MessageId::from_bytes(id_bytes);
                 finalized_ids.push(msg_id);
             }
@@ -760,7 +769,8 @@ impl StorageBackend for RocksBackend {
             if key.len() >= PREFIX_LEN + 8 + 32 {
                 // Extract timestamp (big-endian i64)
                 let ts_bytes = &key[PREFIX_LEN..PREFIX_LEN + 8];
-                let timestamp = i64::from_be_bytes(ts_bytes.try_into().unwrap());
+                let timestamp =
+                    i64::from_be_bytes(ts_bytes.try_into().expect("slice is exactly 8 bytes"));
 
                 // Check if we've passed the end timestamp
                 if timestamp >= end_timestamp {
@@ -768,8 +778,9 @@ impl StorageBackend for RocksBackend {
                 }
 
                 // Extract message ID
-                let id_bytes: [u8; 32] =
-                    key[PREFIX_LEN + 8..PREFIX_LEN + 8 + 32].try_into().unwrap();
+                let id_bytes: [u8; 32] = key[PREFIX_LEN + 8..PREFIX_LEN + 8 + 32]
+                    .try_into()
+                    .expect("slice length verified above");
                 let msg_id = MessageId::from_bytes(id_bytes);
                 message_ids.push(msg_id);
             }
@@ -847,10 +858,11 @@ impl StorageBackend for RocksBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta};
     use chrono::Utc;
     use tempfile::TempDir;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_rocks_backend_message_operations() {

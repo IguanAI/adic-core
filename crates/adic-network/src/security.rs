@@ -7,19 +7,13 @@
 //! This separation ensures production-grade security for networking while
 //! maintaining the innovative p-adic consensus mechanisms from the whitepaper.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use tokio::sync::RwLock;
-// use libp2p::identity::Keypair; // Not used
-use blake3::Hasher;
-use libp2p::PeerId;
-use tracing::{debug, info, warn};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use adic_crypto::{
-    BallMembershipProof,
-    FeatureCommitment,
     SecurityParams,
     // Standard crypto for transport security
     StandardCrypto,
@@ -28,6 +22,11 @@ use adic_crypto::{
     UltrametricValidator,
 };
 use adic_types::{AdicError, AdicMessage, AdicParams, Result};
+// use libp2p::identity::Keypair; // Not used
+use blake3::Hasher;
+use libp2p::PeerId;
+use tokio::sync::RwLock;
+use tracing::{debug, info, warn};
 
 /// Hybrid security manager combining standard and ultrametric cryptography
 pub struct SecurityManager {
@@ -42,8 +41,6 @@ pub struct SecurityManager {
     // Consensus Security (Ultrametric Crypto)
     ultrametric_validator: Arc<UltrametricValidator>,
     security_params: SecurityParams,
-    feature_commitments: Arc<RwLock<HashMap<Vec<u8>, FeatureCommitment>>>,
-    ball_proofs: Arc<RwLock<HashMap<Vec<u8>, Vec<BallMembershipProof>>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -85,8 +82,6 @@ impl SecurityManager {
             // Consensus security components
             ultrametric_validator: Arc::new(UltrametricValidator::new(adic_params)),
             security_params: params,
-            feature_commitments: Arc::new(RwLock::new(HashMap::new())),
-            ball_proofs: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -103,8 +98,6 @@ impl SecurityManager {
             session_keys: Arc::new(RwLock::new(HashMap::new())),
             ultrametric_validator: Arc::new(UltrametricValidator::new(adic_params)),
             security_params,
-            feature_commitments: Arc::new(RwLock::new(HashMap::new())),
-            ball_proofs: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -304,66 +297,6 @@ impl SecurityManager {
             .compute_security_score(message, parent_features)
     }
 
-    /// Generate ball membership proof for consensus validation
-    pub async fn generate_ball_proof(
-        &self,
-        features: &adic_types::AdicFeatures,
-        axis: adic_types::AxisId,
-        radius: usize,
-    ) -> BallMembershipProof {
-        let proof = self
-            .ultrametric_validator
-            .generate_ball_proof(features, axis, radius);
-
-        // Store proof for later verification
-        let mut proofs = self.ball_proofs.write().await;
-        let key = features
-            .get_axis(axis)
-            .map(|phi| phi.qp_digits.to_bytes())
-            .unwrap_or_default();
-
-        proofs
-            .entry(key)
-            .or_insert_with(Vec::new)
-            .push(proof.clone());
-
-        proof
-    }
-
-    /// Verify ball membership proof
-    pub fn verify_ball_proof(
-        &self,
-        features: &adic_types::AdicFeatures,
-        proof: &BallMembershipProof,
-    ) -> bool {
-        self.ultrametric_validator
-            .verify_ball_proof(features, proof)
-    }
-
-    /// Create feature commitment to prevent manipulation
-    pub async fn commit_features(
-        &self,
-        features: &adic_types::AdicFeatures,
-    ) -> (FeatureCommitment, Vec<u8>) {
-        let (commitment, blinding) = FeatureCommitment::commit(features);
-
-        // Store commitment
-        let mut commitments = self.feature_commitments.write().await;
-        commitments.insert(commitment.commitment.clone(), commitment.clone());
-
-        (commitment, blinding)
-    }
-
-    /// Verify feature commitment
-    pub async fn verify_feature_commitment(
-        &self,
-        features: &adic_types::AdicFeatures,
-        commitment: &FeatureCommitment,
-        blinding: &[u8],
-    ) -> bool {
-        commitment.verify(features, blinding)
-    }
-
     /// Check if message features satisfy neighborhood coverage for finality
     pub fn verify_neighborhood_coverage(
         &self,
@@ -420,13 +353,24 @@ fn security_params_to_adic_params(sp: &SecurityParams) -> AdicParams {
         beta: sp.reputation_exponents.1,
         mu: sp.mrw_params.1,
         gamma: sp.gamma,
+        // Random walk params - use defaults
+        walk_num_steps: 15,
+        walk_num_walkers: 3,
+        walk_restart_prob: 0.1,
+        walk_temperature: 1.0,
+        // F2 Topological Finality params - use defaults
+        epsilon: 0.1,
+        max_betti_d: 2,
+        min_persistence: 0.01,
+        f2_timeout_ms: 2000,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use libp2p::identity;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_hybrid_security() {

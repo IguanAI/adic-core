@@ -11,10 +11,9 @@
 //!
 //! To regenerate references:
 //!   cd validation && poetry run python generate_references.py
+use std::{collections::HashMap, fs, path::Path};
+
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::fs;
-use std::path::Path;
 
 #[allow(dead_code)]
 const EPSILON_BARCODE: f64 = 1e-6; // Barcode accuracy tolerance (for future use)

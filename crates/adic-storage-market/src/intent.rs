@@ -6,15 +6,20 @@
 //! - All messages inherit ADIC's admissibility and finality guarantees
 //! - Deposits are refunded on finality
 
-use crate::error::{Result, StorageMarketError};
-use crate::types::{FinalityStatus, Hash, ProviderAcceptance, StorageDealIntent};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_consensus::ReputationTracker;
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
-use std::collections::HashMap;
-use std::sync::Arc;
+use adic_economics::{
+    types::{AccountAddress, AdicAmount},
+    BalanceManager,
+};
 use tokio::sync::RwLock;
 use tracing::{info, warn};
+
+use crate::{
+    error::{Result, StorageMarketError},
+    types::{FinalityStatus, Hash, ProviderAcceptance, StorageDealIntent},
+};
 
 /// Configuration for intent layer
 #[derive(Debug, Clone)]
@@ -430,10 +435,11 @@ pub struct IntentStats {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::types::SettlementRail;
     use adic_economics::storage::MemoryStorage;
     use adic_types::PublicKey;
+
+    use super::*;
+    use crate::types::SettlementRail;
 
     async fn setup() -> IntentManager {
         let storage = Arc::new(MemoryStorage::new());

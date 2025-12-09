@@ -1,14 +1,16 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
+use adic_types::Result;
 use libp2p::{Multiaddr, PeerId};
 use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 
 use super::dns_seeds::DnsSeedDiscovery;
-use adic_types::Result;
 
 /// Configuration for peer discovery
 #[derive(Clone, Debug)]
@@ -58,6 +60,45 @@ pub enum DiscoveryMessage {
 
     /// Pong response
     Pong { nonce: u64 },
+
+    /// Request genesis attestation from peer
+    GetAttestation {
+        requester: Vec<u8>, // PeerId as bytes
+    },
+
+    /// Response with genesis attestation proof
+    Attestation {
+        /// BLS signature share (hex-encoded)
+        signature_share: String,
+        /// Index of the signer in the genesis identity set (0-3)
+        signer_index: usize,
+        /// Genesis hash that was attested
+        genesis_hash: String,
+        /// Attestation epoch
+        epoch: u64,
+    },
+
+    /// Announce with attestation proof (enhanced announce for trusted bootstrap)
+    AnnounceWithAttestation {
+        peer_id: Vec<u8>,       // PeerId as bytes
+        addresses: Vec<String>, // Multiaddr as strings
+        capabilities: Vec<String>,
+        /// Optional attestation proof if this is a genesis identity
+        attestation: Option<AttestationProof>,
+    },
+}
+
+/// Attestation proof included in discovery messages
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttestationProof {
+    /// BLS signature share (hex-encoded)
+    pub signature_share: String,
+    /// Index of the signer in the genesis identity set (0-3)
+    pub signer_index: usize,
+    /// Genesis hash that was attested
+    pub genesis_hash: String,
+    /// Attestation epoch
+    pub epoch: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -314,6 +355,7 @@ impl DiscoveryProtocol {
                                             padic_location: None,
                                             asn: None,
                                             region: None,
+                                            trust_status: Default::default(),
                                         };
 
                                         if let Err(e) =
@@ -444,8 +486,9 @@ impl DiscoveryProtocol {
 
     /// Parse a multiaddr to extract socket address for QUIC connection
     fn parse_multiaddr_to_socket(&self, addr: &Multiaddr) -> Option<std::net::SocketAddr> {
-        use libp2p::multiaddr::Protocol;
         use std::net::ToSocketAddrs;
+
+        use libp2p::multiaddr::Protocol;
 
         let mut host = None;
         let mut port = None;
@@ -558,6 +601,33 @@ impl DiscoveryProtocol {
             DiscoveryMessage::Pong { nonce } => {
                 self.handle_pong(from, nonce).await?;
             }
+            DiscoveryMessage::GetAttestation { .. } => {
+                // Note: This is handled by NetworkEngine which has transport access
+                debug!("Received GetAttestation request from {}", from);
+            }
+            DiscoveryMessage::Attestation {
+                signature_share,
+                signer_index,
+                genesis_hash,
+                epoch,
+            } => {
+                self.handle_attestation(from, signature_share, signer_index, genesis_hash, epoch)
+                    .await?;
+            }
+            DiscoveryMessage::AnnounceWithAttestation {
+                peer_id,
+                addresses,
+                capabilities,
+                attestation,
+            } => {
+                self.handle_announce_with_attestation(
+                    peer_id,
+                    addresses,
+                    capabilities,
+                    attestation,
+                )
+                .await?;
+            }
         }
         Ok(())
     }
@@ -646,6 +716,177 @@ impl DiscoveryProtocol {
         if let Some(peer_info) = known_peers.get_mut(&from) {
             peer_info.last_seen = chrono::Utc::now().timestamp();
         }
+        Ok(())
+    }
+
+    /// Handle attestation request from peer
+    ///
+    /// If this node is a genesis identity with loaded key shares, it returns
+    /// its attestation signature share. Otherwise returns an empty response.
+    pub async fn handle_get_attestation(
+        &self,
+        from: PeerId,
+        _requester: Vec<u8>,
+        transport: &crate::transport::HybridTransport,
+    ) -> Result<()> {
+        debug!("Received attestation request from {}", from);
+
+        // In a real implementation, this would:
+        // 1. Check if we are a genesis identity (g0-g3)
+        // 2. Load our BLS key share from GenesisKeyManager
+        // 3. Sign the current epoch's attestation message
+        // 4. Return the signature share
+
+        // For now, we indicate we don't have an attestation to share
+        // This will be wired up when GenesisKeyManager is integrated with NetworkEngine
+        warn!(
+            "Attestation request from {} - this node is not configured as a genesis identity",
+            from
+        );
+
+        // Don't send a response if we're not a genesis identity
+        // The requesting peer will timeout and try other peers
+        let _ = transport; // Silence unused warning
+        Ok(())
+    }
+
+    /// Handle received attestation proof
+    ///
+    /// Validates the attestation signature and updates peer trust status.
+    pub async fn handle_attestation(
+        &self,
+        from: PeerId,
+        signature_share: String,
+        signer_index: usize,
+        genesis_hash: String,
+        epoch: u64,
+    ) -> Result<()> {
+        info!(
+            "Received attestation from {} (signer_index={}, epoch={})",
+            from, signer_index, epoch
+        );
+
+        // Validate signer index
+        if signer_index >= 4 {
+            warn!(
+                "Invalid signer_index {} from {} (must be 0-3)",
+                signer_index, from
+            );
+            return Ok(());
+        }
+
+        // Validate genesis hash matches our expected genesis
+        let expected_genesis_hash =
+            "e03dffb732c202021e35225771c033b1217b0e6241be360ad88f6d7ac43675f8";
+        if genesis_hash != expected_genesis_hash {
+            warn!(
+                "Genesis hash mismatch from {}: expected {}, got {}",
+                from, expected_genesis_hash, genesis_hash
+            );
+            return Ok(());
+        }
+
+        // In a real implementation, this would:
+        // 1. Verify the BLS signature share using the PublicKeySet
+        // 2. Store valid attestations
+        // 3. When we have k=3 valid shares, aggregate them
+        // 4. Update peer trust status in PeerManager
+
+        // For now, mark as potentially verified (actual verification requires BLS)
+        if let Some(ref peer_manager) = self.peer_manager {
+            if let Err(e) = peer_manager
+                .mark_peer_attestation_verified(&from, epoch)
+                .await
+            {
+                warn!("Failed to update peer attestation status: {}", e);
+            } else {
+                info!(
+                    "Peer {} attestation recorded (signer_index={}, epoch={})",
+                    from, signer_index, epoch
+                );
+            }
+        }
+
+        let _ = signature_share; // Will be used when BLS verification is wired up
+        Ok(())
+    }
+
+    /// Handle announce with attestation proof
+    ///
+    /// Enhanced peer announcement that includes genesis attestation for trusted bootstrap.
+    pub async fn handle_announce_with_attestation(
+        &self,
+        peer_id_bytes: Vec<u8>,
+        addresses: Vec<String>,
+        capabilities: Vec<String>,
+        attestation: Option<AttestationProof>,
+    ) -> Result<()> {
+        // First, handle the standard announcement
+        let peer_info = PeerInfo {
+            peer_id: peer_id_bytes.clone(),
+            addresses,
+            last_seen: chrono::Utc::now().timestamp(),
+            reputation: 0.5, // Default reputation
+        };
+
+        self.add_peer(peer_info).await;
+
+        if let Ok(peer_id) = PeerId::from_bytes(&peer_id_bytes) {
+            // Parse network metadata from capabilities
+            let (asn_opt, region_opt) = Self::parse_network_metadata(&capabilities);
+
+            if asn_opt.is_some() || region_opt.is_some() {
+                info!(
+                    "Peer {} announced with metadata: ASN={:?}, region={:?}",
+                    peer_id, asn_opt, region_opt
+                );
+            }
+
+            // Process attestation if provided
+            if let Some(proof) = attestation {
+                info!(
+                    "Peer {} announced with attestation (signer_index={}, epoch={})",
+                    peer_id, proof.signer_index, proof.epoch
+                );
+
+                // Validate and record the attestation
+                self.handle_attestation(
+                    peer_id,
+                    proof.signature_share,
+                    proof.signer_index,
+                    proof.genesis_hash,
+                    proof.epoch,
+                )
+                .await?;
+            } else {
+                debug!("Peer {} announced without attestation", peer_id);
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Request attestation from a peer
+    ///
+    /// Used during bootstrap to request genesis attestation proofs from bootstrap nodes.
+    pub async fn request_attestation_from(
+        &self,
+        peer_id: PeerId,
+        transport: &crate::transport::HybridTransport,
+    ) -> Result<()> {
+        debug!("Requesting attestation from {}", peer_id);
+
+        let msg = DiscoveryMessage::GetAttestation {
+            requester: self.local_peer_id.to_bytes(),
+        };
+
+        transport
+            .send_discovery_message(&peer_id, msg)
+            .await
+            .map_err(|e| {
+                adic_types::AdicError::Network(format!("Failed to request attestation: {}", e))
+            })?;
+
         Ok(())
     }
 

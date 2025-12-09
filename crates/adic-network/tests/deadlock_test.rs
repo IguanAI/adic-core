@@ -1,10 +1,11 @@
+use std::sync::Arc;
+
 use adic_consensus::ConsensusEngine;
 use adic_finality::{FinalityConfig, FinalityEngine};
 use adic_network::{NetworkConfig, NetworkEngine, TransportConfig};
 use adic_storage::{StorageConfig, StorageEngine};
 use adic_types::AdicParams;
 use libp2p::identity::Keypair;
-use std::sync::Arc;
 use tempfile::tempdir;
 
 #[tokio::test(flavor = "current_thread")]
@@ -27,7 +28,10 @@ async fn test_network_creation_deadlock() {
     std::mem::forget(temp_dir);
 
     println!("DEADLOCK TEST - Creating consensus");
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
 
     println!("DEADLOCK TEST - Creating finality");
     let finality = Arc::new(
@@ -66,7 +70,7 @@ async fn test_network_creation_deadlock() {
     match result {
         Ok(Ok(_)) => {
             println!("DEADLOCK TEST - NetworkEngine created successfully");
-            assert!(true);
+            // Test passes if we reach here without timeout
         }
         Ok(Err(e)) => panic!("NetworkEngine creation failed: {}", e),
         Err(_) => panic!("TIMEOUT! NetworkEngine creation took more than 5 seconds"),

@@ -1,3 +1,5 @@
+use std::{env, sync::Arc, time::Duration};
+
 use adic_consensus::ConsensusEngine;
 use adic_crypto::Keypair as AdicKeypair;
 use adic_finality::{FinalityConfig, FinalityEngine, FinalityGate};
@@ -9,11 +11,10 @@ use adic_types::{
 };
 use chrono::Utc;
 use libp2p::identity::Keypair;
-use std::env;
-use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::RwLock;
-use tokio::time::{sleep, timeout};
+use tokio::{
+    sync::RwLock,
+    time::{sleep, timeout},
+};
 use tracing::{debug, info, warn};
 
 /// A test node with all required components
@@ -55,7 +56,10 @@ impl TestNode {
             r_sum_min: 0.0, // no reputation sum threshold
             ..Default::default()
         };
-        let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+        let consensus = Arc::new(ConsensusEngine::new_standalone(
+            params.clone(),
+            storage.clone(),
+        ));
 
         // Create finality engine
         let finality = Arc::new(
@@ -155,6 +159,16 @@ impl TestNode {
             content,
         );
         message.signature = self.keypair.sign(&message.to_bytes());
+
+        // Fund account for deposit (test mode)
+        let deposit_amount = adic_consensus::AdicAmount::from_adic(0.2); // 0.2 ADIC for testing
+        let account_address =
+            adic_consensus::AccountAddress::from_public_key(self.keypair.public_key());
+        let _ = self
+            .consensus
+            .balance_manager()
+            .credit(account_address, deposit_amount)
+            .await;
 
         // Escrow deposit
         self.consensus
@@ -447,14 +461,14 @@ async fn test_finality_artifact_relay() {
     sleep(Duration::from_millis(500)).await;
 
     // Node 0 submits messages
-    let genesis_id = node0
+    let _genesis_id = node0
         .submit_message(b"Genesis".to_vec())
         .await
         .expect("Failed to submit genesis");
 
     sleep(Duration::from_secs(2)).await;
 
-    let child_id = node0
+    let _child_id = node0
         .submit_message(b"Child".to_vec())
         .await
         .expect("Failed to submit child");
@@ -572,21 +586,21 @@ async fn test_finality_artifact_validity() {
     sleep(Duration::from_millis(500)).await;
 
     // Submit messages to build DAG
-    let genesis_id = node0
+    let _genesis_id = node0
         .submit_message(b"Genesis".to_vec())
         .await
         .expect("Failed to submit genesis");
 
     sleep(Duration::from_secs(1)).await;
 
-    let child1_id = node0
+    let _child1_id = node0
         .submit_message(b"Child1".to_vec())
         .await
         .expect("Failed to submit child1");
 
     sleep(Duration::from_secs(1)).await;
 
-    let child2_id = node0
+    let _child2_id = node0
         .submit_message(b"Child2".to_vec())
         .await
         .expect("Failed to submit child2");

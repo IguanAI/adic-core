@@ -1,10 +1,16 @@
-use crate::backend::{Result, StorageBackend, StorageError};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+};
+
 use adic_types::{AdicMessage, MessageId};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use tokio::fs;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::{
+    fs,
+    io::{AsyncReadExt, AsyncWriteExt},
+};
+
+use crate::backend::{Result, StorageBackend, StorageError};
 
 /// Snapshot metadata
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -300,11 +306,12 @@ impl SnapshotManager {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::memory::MemoryBackend;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, PublicKey, QpDigits};
     use chrono::Utc;
     use tempfile::TempDir;
+
+    use super::*;
+    use crate::memory::MemoryBackend;
 
     #[tokio::test]
     async fn test_snapshot_create_restore() {

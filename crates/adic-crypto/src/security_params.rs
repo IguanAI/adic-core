@@ -3,8 +3,9 @@
 //! Manages and validates system security parameters according to the whitepaper
 //! specification (Section 1.2 and throughout).
 
-use serde::{Deserialize, Serialize};
 use std::fmt;
+
+use serde::{Deserialize, Serialize};
 
 /// Security parameters for the ADIC-DAG system
 #[derive(Debug, Clone, Serialize, Deserialize)]

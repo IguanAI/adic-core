@@ -1,15 +1,18 @@
+use std::sync::Arc;
+
 use adic_app_common::escrow::EscrowManager;
 use adic_consensus::ReputationTracker;
 use adic_crypto::Keypair;
-use adic_economics::storage::MemoryStorage;
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
+use adic_economics::{
+    storage::MemoryStorage,
+    types::{AccountAddress, AdicAmount},
+    BalanceManager,
+};
 use adic_pouw::*;
 use adic_quorum::QuorumSelector;
 use adic_types::PublicKey;
 use adic_vrf::VRFService;
 use chrono::Utc;
-use std::sync::Arc;
 
 /// End-to-end integration test: Complete PoUW task lifecycle
 #[tokio::test]
@@ -309,7 +312,7 @@ async fn test_disputed_task_lifecycle() {
     let balance_mgr = Arc::new(BalanceManager::new(storage));
     let escrow_mgr = Arc::new(EscrowManager::new(balance_mgr.clone()));
     let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-    let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker.clone()));
+    let _vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker.clone()));
 
     let worker_keypair = Keypair::generate();
     let executor = TaskExecutor::new(worker_keypair, ExecutorConfig::default());
@@ -608,8 +611,8 @@ async fn test_redundant_workers_consensus() {
 #[tokio::test]
 async fn test_performance_benchmarks() {
     let storage = Arc::new(MemoryStorage::new());
-    let balance_mgr = Arc::new(BalanceManager::new(storage));
-    let rep_tracker = Arc::new(ReputationTracker::new(0.9));
+    let _balance_mgr = Arc::new(BalanceManager::new(storage));
+    let _rep_tracker = Arc::new(ReputationTracker::new(0.9));
 
     let worker_keypair = Keypair::generate();
     let executor = TaskExecutor::new(worker_keypair, ExecutorConfig::default());

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use adic_consensus::ConsensusEngine;
 use adic_mrw::MrwEngine;
 use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
@@ -5,7 +7,6 @@ use adic_types::{
     AdicFeatures, AdicMessage, AdicMeta, AdicParams, AxisPhi, MessageId, PublicKey, QpDigits,
 };
 use chrono::Utc;
-use std::sync::Arc;
 
 #[tokio::test]
 async fn test_reputation_impacts_parent_selection() {
@@ -14,7 +15,11 @@ async fn test_reputation_impacts_parent_selection() {
         d: 2, // Select 3 parents
         k: 10,
         gamma: 0.9,
-        lambda: 5.0, // Increased further to amplify reputation differences
+        lambda: 5.0,        // Increased further to amplify reputation differences
+        rho: vec![0, 0, 0], // Relaxed C1 constraint for test
+        q: 1,               // Relaxed C2 constraint for test
+        r_min: 0.0,         // Relaxed C3 constraint for test
+        r_sum_min: 0.0,     // Relaxed C3 constraint for test
         ..Default::default()
     };
 
@@ -26,7 +31,7 @@ async fn test_reputation_impacts_parent_selection() {
         })
         .unwrap(),
     );
-    let consensus = ConsensusEngine::new(params.clone(), storage.clone());
+    let consensus = ConsensusEngine::new_standalone(params.clone(), storage.clone());
     let mrw = MrwEngine::new(params.clone());
 
     // Create proposers with different reputations
@@ -36,18 +41,21 @@ async fn test_reputation_impacts_parent_selection() {
 
     // Set reputations
     // High reputation proposer - consistent good behavior
+    // With gamma=0.9, need weight > 1.0 to increase reputation
+    // Using weight=5.0: after 10 updates, reputation converges toward ~5.0
     for _ in 0..10 {
         consensus
             .reputation
-            .good_update(&high_rep_proposer, 5.0, 10)
+            .good_update_def6_1(&high_rep_proposer, 5.0)
             .await;
     }
 
     // Medium reputation proposer - average behavior
+    // Using weight=3.0 for fewer updates: reputation ~2.5
     for _ in 0..5 {
         consensus
             .reputation
-            .good_update(&medium_rep_proposer, 3.0, 10)
+            .good_update_def6_1(&medium_rep_proposer, 3.0)
             .await;
     }
 
@@ -107,7 +115,7 @@ async fn test_reputation_impacts_parent_selection() {
     for _trial in 0..num_trials {
         // Select parents using MRW with reputation
         let selected_parents = mrw
-            .select_parents(&new_features, &tip_ids, &*storage, &consensus)
+            .select_parents(&new_features, &tip_ids, &storage, &consensus)
             .await
             .unwrap();
 
@@ -179,8 +187,11 @@ async fn test_reputation_impacts_parent_selection() {
 #[tokio::test]
 async fn test_c3_prevents_low_reputation_parents() {
     let params = AdicParams {
-        r_min: 0.5, // Minimum reputation threshold
-        d: 1,       // Select 2 parents
+        r_min: 0.5,         // Minimum reputation threshold
+        d: 1,               // Select 2 parents
+        rho: vec![0, 0, 0], // Relaxed C1 constraint for test
+        q: 1,               // Relaxed C2 constraint for test
+        r_sum_min: 0.0,     // Only test individual r_min constraint
         ..Default::default()
     };
 
@@ -192,7 +203,7 @@ async fn test_c3_prevents_low_reputation_parents() {
         })
         .unwrap(),
     );
-    let consensus = ConsensusEngine::new(params.clone(), storage.clone());
+    let consensus = ConsensusEngine::new_standalone(params.clone(), storage.clone());
     let mrw = MrwEngine::new(params.clone());
 
     // Create a very low reputation proposer
@@ -210,15 +221,19 @@ async fn test_c3_prevents_low_reputation_parents() {
         "Reputation should be very low (at or near floor of 0.1)"
     );
 
-    // Create normal and bad tips
-    let normal_proposer = PublicKey::from_bytes([1; 32]);
-    let normal_tip = create_tip_message(1, normal_proposer, vec![100, 100, 100]);
+    // Create good and bad tips
+    // We need at least d+1=2 good tips since the bad one will be rejected by C3
+    let normal_proposer1 = PublicKey::from_bytes([1; 32]);
+    let normal_proposer2 = PublicKey::from_bytes([2; 32]);
+    let normal_tip1 = create_tip_message(1, normal_proposer1, vec![100, 100, 100]);
+    let normal_tip2 = create_tip_message(3, normal_proposer2, vec![100, 100, 100]);
     let bad_tip = create_tip_message(2, bad_proposer, vec![101, 101, 101]);
 
-    storage.store_message(&normal_tip).await.unwrap();
+    storage.store_message(&normal_tip1).await.unwrap();
+    storage.store_message(&normal_tip2).await.unwrap();
     storage.store_message(&bad_tip).await.unwrap();
 
-    let tip_ids = vec![normal_tip.id, bad_tip.id];
+    let tip_ids = vec![normal_tip1.id, normal_tip2.id, bad_tip.id];
 
     // Try to select parents
     let new_features = AdicFeatures::new(vec![

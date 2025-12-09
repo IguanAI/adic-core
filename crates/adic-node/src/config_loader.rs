@@ -4,9 +4,10 @@
 //! Each network (mainnet, testnet, devnet) has its own authoritative configuration file
 //! that contains all consensus parameters, economic settings, and network topology.
 
+use std::path::PathBuf;
+
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use tracing::info;
 
 /// Complete network configuration loaded from .toml files
@@ -69,6 +70,24 @@ pub struct ConsensusConfig {
     // Epoch duration for time-based operations
     #[serde(default = "default_epoch_duration_secs_unified")]
     pub epoch_duration_secs: u64,
+
+    // Random walk parameters per ADIC Yellow Paper Section 3.2
+    #[serde(default = "default_walk_num_steps_unified")]
+    pub walk_num_steps: u32,
+    #[serde(default = "default_walk_num_walkers_unified")]
+    pub walk_num_walkers: u32,
+    #[serde(default = "default_walk_restart_prob_unified")]
+    pub walk_restart_prob: f64,
+    #[serde(default = "default_walk_temperature_unified")]
+    pub walk_temperature: f64,
+
+    // F2 Topological Finality parameters (Yellow Paper §5)
+    #[serde(default = "default_max_betti_d_unified")]
+    pub max_betti_d: u32,
+    #[serde(default = "default_min_persistence_unified")]
+    pub min_persistence: f64,
+    #[serde(default = "default_f2_timeout_ms_unified")]
+    pub f2_timeout_ms: u64,
 }
 
 fn default_beta_adm() -> f64 {
@@ -77,6 +96,35 @@ fn default_beta_adm() -> f64 {
 
 fn default_epoch_duration_secs_unified() -> u64 {
     3600 // 1 hour epochs by default
+}
+
+fn default_walk_num_steps_unified() -> u32 {
+    15
+}
+
+fn default_walk_num_walkers_unified() -> u32 {
+    3
+}
+
+fn default_walk_restart_prob_unified() -> f64 {
+    0.1
+}
+
+fn default_walk_temperature_unified() -> f64 {
+    1.0
+}
+
+// F2 Topological Finality defaults (Yellow Paper §5)
+fn default_max_betti_d_unified() -> u32 {
+    2 // Max persistent Betti number for H_d
+}
+
+fn default_min_persistence_unified() -> f64 {
+    0.01 // Noise filtering threshold
+}
+
+fn default_f2_timeout_ms_unified() -> u64 {
+    2000 // F2 computation timeout (2 seconds)
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -468,6 +516,15 @@ impl UnifiedConfig {
                 mu: self.consensus.mu,
                 gamma: self.consensus.gamma,
                 epoch_duration_secs: self.consensus.epoch_duration_secs,
+                walk_num_steps: self.consensus.walk_num_steps,
+                walk_num_walkers: self.consensus.walk_num_walkers,
+                walk_restart_prob: self.consensus.walk_restart_prob,
+                walk_temperature: self.consensus.walk_temperature,
+                // F2 Topological Finality parameters (Yellow Paper §5)
+                epsilon: self.consensus.epsilon,
+                max_betti_d: self.consensus.max_betti_d,
+                min_persistence: self.consensus.min_persistence,
+                f2_timeout_ms: self.consensus.f2_timeout_ms,
             },
             storage: crate::config::StorageConfig {
                 backend: self.storage.backend,

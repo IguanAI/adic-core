@@ -3,16 +3,20 @@
 //! Provides fallback mechanisms to fetch ASN and region metadata from external services
 //! when local data is unavailable.
 
-use crate::network_metadata::{NetworkMetadataRegistry, NodeNetworkInfo};
-use crate::security::{
-    CertificatePinning, RequestSignature, SecurityAuditEvent, SecurityAuditLogger, SecuritySeverity,
-};
+use std::{sync::Arc, time::Duration};
+
 use adic_crypto::Keypair;
 use adic_types::PublicKey;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
-use std::time::Duration;
 use tracing::{debug, info, warn};
+
+use crate::{
+    network_metadata::{NetworkMetadataRegistry, NodeNetworkInfo},
+    security::{
+        CertificatePinning, RequestSignature, SecurityAuditEvent, SecurityAuditLogger,
+        SecuritySeverity,
+    },
+};
 
 /// Configuration for HTTP metadata fetcher
 #[derive(Clone)]

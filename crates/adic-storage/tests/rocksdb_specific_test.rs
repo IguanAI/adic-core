@@ -1,16 +1,14 @@
 #[cfg(feature = "rocksdb")]
 mod rocksdb_tests {
+    use std::{fs, path::PathBuf, sync::Arc};
+
     use adic_crypto::Keypair;
-    use adic_storage::store::BackendType;
-    use adic_storage::{StorageConfig, StorageEngine};
+    use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
     use adic_types::{
         AdicFeatures, AdicMessage, AdicMeta, AxisPhi, MessageId, PublicKey, QpDigits, DEFAULT_P,
         DEFAULT_PRECISION,
     };
     use chrono::Utc;
-    use std::fs;
-    use std::path::PathBuf;
-    use std::sync::Arc;
     use tempfile::tempdir;
     use tokio::task;
 

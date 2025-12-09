@@ -89,8 +89,9 @@ impl adic_app_common::LifecycleState for ProposalStatus {
 
 #[cfg(test)]
 mod proposal_lifecycle_tests {
-    use super::*;
     use adic_app_common::LifecycleState;
+
+    use super::*;
 
     #[test]
     fn test_proposal_terminal_states() {

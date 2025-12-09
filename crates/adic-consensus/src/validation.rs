@@ -1,8 +1,11 @@
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
+};
+
 use adic_crypto::CryptoEngine;
 use adic_types::{AdicMessage, MessageId};
 use chrono::Utc;
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::info;
 
@@ -342,8 +345,9 @@ impl MessageValidator {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, PublicKey, QpDigits, Signature};
+
+    use super::*;
 
     fn create_valid_message() -> AdicMessage {
         let parents = vec![MessageId::new(b"parent1")];

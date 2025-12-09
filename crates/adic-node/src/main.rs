@@ -1,7 +1,10 @@
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
 use tracing::{error, info, warn};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -1146,8 +1149,9 @@ async fn handle_update_command(cmd: UpdateCommands, config_path: Option<PathBuf>
                     println!("\nWhen P2P is available, download will show progress like this:\n");
 
                     // Show a demo progress bar
-                    use crate::progress_display::DownloadProgressBar;
                     use std::io::IsTerminal;
+
+                    use crate::progress_display::DownloadProgressBar;
 
                     if std::io::stderr().is_terminal() {
                         let demo_bar = DownloadProgressBar::new_chunk_progress(&update.version, 10);
@@ -1222,8 +1226,9 @@ async fn handle_update_command(cmd: UpdateCommands, config_path: Option<PathBuf>
         }
 
         UpdateCommands::Seed { binary, version } => {
-            use adic_network::protocol::binary_store::BinaryStore;
             use std::path::PathBuf;
+
+            use adic_network::protocol::binary_store::BinaryStore;
 
             info!("🌱 Seeding binary for P2P distribution");
 

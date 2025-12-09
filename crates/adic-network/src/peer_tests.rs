@@ -1,12 +1,15 @@
 #[cfg(test)]
 mod tests {
-    use crate::deposit_verifier::{DepositVerifier, RealDepositVerifier};
-    use crate::peer::{ConnectionState, MessageStats, PeerEvent, PeerInfo, PeerScore};
+    use std::{sync::Arc, time::Instant};
+
     use adic_math::distance::padic_distance;
     use adic_types::{features::QpDigits, PublicKey};
     use libp2p::{identity::Keypair, PeerId};
-    use std::sync::Arc;
-    use std::time::Instant;
+
+    use crate::{
+        deposit_verifier::{DepositVerifier, RealDepositVerifier},
+        peer::{ConnectionState, MessageStats, PeerEvent, PeerInfo, PeerScore, PeerTrustStatus},
+    };
 
     fn create_test_peer_info(id: u8) -> PeerInfo {
         let keypair = Keypair::generate_ed25519();
@@ -25,6 +28,7 @@ mod tests {
             padic_location: Some(QpDigits::from_u64(id as u64, 3, 5)),
             asn: None,
             region: None,
+            trust_status: PeerTrustStatus::default(),
         }
     }
 
@@ -69,18 +73,20 @@ mod tests {
     fn test_peer_score_default() {
         let score = PeerScore::default();
 
-        assert_eq!(score.latency_weight, 0.25);
-        assert_eq!(score.bandwidth_weight, 0.20);
-        assert_eq!(score.reputation_weight, 0.30);
-        assert_eq!(score.uptime_weight, 0.15);
+        assert_eq!(score.latency_weight, 0.20);
+        assert_eq!(score.bandwidth_weight, 0.15);
+        assert_eq!(score.reputation_weight, 0.25);
+        assert_eq!(score.uptime_weight, 0.10);
         assert_eq!(score.validity_weight, 0.10);
+        assert_eq!(score.trust_weight, 0.20);
 
         // Weights should sum to 1.0
         let total = score.latency_weight
             + score.bandwidth_weight
             + score.reputation_weight
             + score.uptime_weight
-            + score.validity_weight;
+            + score.validity_weight
+            + score.trust_weight;
         assert!((total - 1.0).abs() < 0.001);
     }
 

@@ -1,3 +1,5 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use axum::{
     async_trait,
     extract::FromRequestParts,
@@ -11,7 +13,6 @@ use axum_extra::{
 };
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// JWT claims structure
 #[derive(Debug, Serialize, Deserialize)]
@@ -193,8 +194,8 @@ pub async fn auth_middleware(
 
 /// Rate limiting structure
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
+
 use tokio::sync::RwLock;
 
 pub struct RateLimiter {
@@ -230,18 +231,51 @@ impl RateLimiter {
     }
 }
 
+/// Extract rate limit key from request headers
+///
+/// Priority order (most to least trusted):
+/// 1. CF-Connecting-IP (Cloudflare - trusted proxy)
+/// 2. X-Real-IP (nginx, trusted proxy)
+/// 3. X-Forwarded-For (first IP in chain - less trusted, easily spoofed)
+/// 4. "unknown" fallback
+///
+/// For production deployments behind a trusted reverse proxy, configure the proxy
+/// to set a trusted header that cannot be spoofed by clients.
+fn extract_rate_limit_key(req: &axum::http::Request<axum::body::Body>) -> String {
+    // Prefer trusted proxy headers over X-Forwarded-For
+    if let Some(ip) = req
+        .headers()
+        .get("cf-connecting-ip")
+        .and_then(|h| h.to_str().ok())
+    {
+        return ip.trim().to_string();
+    }
+
+    if let Some(ip) = req.headers().get("x-real-ip").and_then(|h| h.to_str().ok()) {
+        return ip.trim().to_string();
+    }
+
+    // X-Forwarded-For: take only the first IP (client), but note this is spoofable
+    // unless your reverse proxy strips/overwrites it
+    if let Some(forwarded) = req
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|h| h.to_str().ok())
+    {
+        if let Some(first_ip) = forwarded.split(',').next() {
+            return first_ip.trim().to_string();
+        }
+    }
+
+    "unknown".to_string()
+}
+
 /// Rate limiting middleware
 pub async fn rate_limit_middleware(
     req: axum::http::Request<axum::body::Body>,
     next: axum::middleware::Next,
 ) -> impl IntoResponse {
-    // Get client IP or use a default key
-    let key = req
-        .headers()
-        .get("x-forwarded-for")
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("default")
-        .to_string();
+    let key = extract_rate_limit_key(&req);
 
     // Check rate limit (100 requests per minute by default)
     let limiter = RateLimiter::new(100, Duration::from_secs(60));

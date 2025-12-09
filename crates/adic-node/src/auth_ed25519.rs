@@ -25,6 +25,8 @@
 //!     .layer(axum::Extension(Ed25519AuthConfig::default()));
 //! ```
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use axum::{
     async_trait,
     extract::FromRequestParts,
@@ -32,7 +34,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use ed25519_dalek::{Signature as DalekSignature, Verifier, VerifyingKey};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Ed25519 authentication configuration
 #[derive(Clone, Debug)]
@@ -291,7 +292,6 @@ pub async fn ed25519_auth_middleware(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_crypto::Keypair;
     use axum::{
         body::Body,
@@ -301,10 +301,13 @@ mod tests {
     };
     use tower::ServiceExt;
 
+    use super::*;
+
     async fn protected_handler(_auth: Ed25519Auth) -> &'static str {
         "Success"
     }
 
+    #[allow(dead_code)] // Available for future tests
     async fn unprotected_handler() -> &'static str {
         "No auth required"
     }

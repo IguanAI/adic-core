@@ -1,17 +1,22 @@
-use crate::types::{
-    AttestationProof, GrantSchedule, Milestone, MilestoneAttestation, TreasuryGrant,
-    VerificationScheme,
-};
-use crate::{GovernanceError, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_crypto::BLSSignature;
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
+use adic_economics::{
+    types::{AccountAddress, AdicAmount},
+    BalanceManager,
+};
 use adic_pouw::DKGManager;
 use adic_types::PublicKey;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
+
+use crate::{
+    types::{
+        AttestationProof, GrantSchedule, Milestone, MilestoneAttestation, TreasuryGrant,
+        VerificationScheme,
+    },
+    GovernanceError, Result,
+};
 
 /// Treasury execution engine for governance grants
 pub struct TreasuryExecutor {
@@ -310,7 +315,7 @@ impl TreasuryExecutor {
             let next_index = milestones
                 .iter()
                 .position(|m| m.id == milestone_id)
-                .unwrap()
+                .expect("milestone exists after earlier validation")
                 + 1;
             state.next_milestone_id = milestones.get(next_index).map(|m| m.id);
 
@@ -755,9 +760,10 @@ impl TreasuryExecutor {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_economics::storage::MemoryStorage;
     use adic_types::PublicKey;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_atomic_grant() {

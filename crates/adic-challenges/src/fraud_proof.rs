@@ -1,7 +1,8 @@
-use crate::{ChallengeError, FraudEvidence, Result};
 use adic_types::{MessageId, PublicKey};
 use serde::{Deserialize, Serialize};
 use tracing::info;
+
+use crate::{ChallengeError, FraudEvidence, Result};
 
 /// Fraud proof submitted by a challenger
 #[derive(Debug, Clone, Serialize, Deserialize)]

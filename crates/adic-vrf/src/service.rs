@@ -1,12 +1,13 @@
+use std::{collections::HashMap, sync::Arc};
+
+use adic_consensus::ReputationTracker;
+use tokio::sync::RwLock;
+use tracing::{info, warn};
+
 use crate::{
     canonical::{compute_canonical_randomness, compute_challenge, compute_vrf_score},
     Result, VRFCommit, VRFError, VRFOpen, VRFState,
 };
-use adic_consensus::ReputationTracker;
-use std::collections::HashMap;
-use std::sync::Arc;
-use tokio::sync::RwLock;
-use tracing::{info, warn};
 
 /// VRF service configuration
 #[derive(Debug, Clone)]
@@ -210,7 +211,9 @@ impl VRFService {
 
         // Check if already finalized
         if state.is_finalized {
-            return Ok(state.canonical_randomness.unwrap());
+            return Ok(state
+                .canonical_randomness
+                .expect("finalized state has canonical_randomness"));
         }
 
         // Check if we have reveals
@@ -264,7 +267,9 @@ impl VRFService {
 
         if let Some(state) = states.get(&epoch) {
             if state.is_finalized {
-                return Ok(state.canonical_randomness.unwrap());
+                return Ok(state
+                    .canonical_randomness
+                    .expect("finalized state has canonical_randomness"));
             }
         }
 
@@ -273,7 +278,9 @@ impl VRFService {
             if let Some(prev_state) = states.get(&(epoch - 1)) {
                 if prev_state.is_finalized {
                     warn!(epoch, "Using fallback randomness from epoch {}", epoch - 1);
-                    return Ok(prev_state.canonical_randomness.unwrap());
+                    return Ok(prev_state
+                        .canonical_randomness
+                        .expect("finalized state has canonical_randomness"));
                 }
             }
         }
@@ -344,9 +351,10 @@ impl VRFService {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMessage, AdicMeta, PublicKey};
     use chrono::Utc;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_vrf_service_lifecycle() {

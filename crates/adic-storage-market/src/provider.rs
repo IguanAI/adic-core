@@ -6,15 +6,18 @@
 //! - Graceful exit with data migration
 //! - Auto-repair on provider failure
 
-use crate::error::{Result, StorageMarketError};
-use crate::types::{FinalityStatus, Hash, MessageHash};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_economics::types::{AccountAddress, AdicAmount};
 use adic_types::Signature;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
+
+use crate::{
+    error::{Result, StorageMarketError},
+    types::{FinalityStatus, Hash, MessageHash},
+};
 
 /// Provider registration message (zero-value OCIM)
 #[derive(Debug, Clone, Serialize, Deserialize)]

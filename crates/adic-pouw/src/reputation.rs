@@ -1,11 +1,14 @@
-use crate::error::Result;
-use crate::types::{ReputationChangeReason, ReputationUpdate, TaskOutcome, ValidationResult};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_consensus::ReputationTracker;
 use adic_types::PublicKey;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::info;
+
+use crate::{
+    error::Result,
+    types::{ReputationChangeReason, ReputationUpdate, TaskOutcome, ValidationResult},
+};
 
 /// Reputation manager for PoUW with multiplicative-weight updates
 ///

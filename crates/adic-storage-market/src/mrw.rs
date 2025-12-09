@@ -3,13 +3,17 @@
 //! Provides Multi-axis Random Walk parent selection and admissibility validation
 //! for storage market messages (intents, acceptances, deals, proofs).
 
-use crate::error::{Result, StorageMarketError};
-use crate::types::MessageHash;
+use std::sync::Arc;
+
 use adic_consensus::ConsensusEngine;
 use adic_mrw::MrwEngine;
 use adic_storage::StorageEngine;
 use adic_types::{features::AxisPhi, AdicFeatures, AdicParams, MessageId, PublicKey, QpDigits};
-use std::sync::Arc;
+
+use crate::{
+    error::{Result, StorageMarketError},
+    types::MessageHash,
+};
 
 /// Parent selector for storage messages using MRW
 pub struct StorageParentSelector {
@@ -257,9 +261,10 @@ impl AdmissibilityValidator {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_consensus::ConsensusEngine;
     use adic_storage::store::BackendType;
+
+    use super::*;
 
     #[test]
     fn test_feature_encoder_time() {
@@ -312,7 +317,10 @@ mod tests {
             ..Default::default()
         };
         let storage = Arc::new(StorageEngine::new(config).unwrap());
-        let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+        let consensus = Arc::new(ConsensusEngine::new_standalone(
+            params.clone(),
+            storage.clone(),
+        ));
         let selector = StorageParentSelector::new(params, storage, consensus);
 
         let parents = [MessageHash::default(); 4];
@@ -330,7 +338,10 @@ mod tests {
             ..Default::default()
         };
         let storage = Arc::new(StorageEngine::new(config).unwrap());
-        let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+        let consensus = Arc::new(ConsensusEngine::new_standalone(
+            params.clone(),
+            storage.clone(),
+        ));
         let selector = StorageParentSelector::new(params, storage, consensus);
 
         // All same parent (no diversity)

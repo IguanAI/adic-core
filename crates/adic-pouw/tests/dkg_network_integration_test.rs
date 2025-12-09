@@ -8,6 +8,8 @@
 //! 5. BLS threshold signature collection
 //! 6. Signature verification
 
+use std::sync::Arc;
+
 use adic_crypto::{BLSThresholdSigner, Keypair, ThresholdConfig};
 use adic_network::protocol::dkg::DKGMessage;
 use adic_pouw::{
@@ -16,13 +18,13 @@ use adic_pouw::{
 };
 use adic_types::PublicKey;
 use libp2p::PeerId;
-use std::sync::Arc;
 
 /// Simulated network node with DKG capabilities
 struct SimulatedNode {
     node_id: usize,
     public_key: PublicKey,
     peer_id: PeerId,
+    #[allow(dead_code)] // Stored for ownership, used during construction
     dkg_manager: Arc<DKGManager>,
     bls_coordinator: Arc<BLSCoordinator>,
     dkg_orchestrator: Arc<DKGOrchestrator>,

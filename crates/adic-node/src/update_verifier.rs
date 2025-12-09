@@ -1,8 +1,8 @@
+use std::{fs, path::Path};
+
 use anyhow::{anyhow, Result};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
-use std::fs;
-use std::path::Path;
 use tracing::{debug, info};
 
 /// Update verification keys - these would be the official ADIC signing keys
@@ -33,9 +33,13 @@ impl UpdateVerifier {
             ));
         }
 
-        let verifying_key =
-            VerifyingKey::from_bytes(&public_key_bytes.as_slice().try_into().unwrap())
-                .map_err(|e| anyhow!("Invalid public key: {}", e))?;
+        let verifying_key = VerifyingKey::from_bytes(
+            &public_key_bytes
+                .as_slice()
+                .try_into()
+                .expect("public key length verified above"),
+        )
+        .map_err(|e| anyhow!("Invalid public key: {}", e))?;
 
         Ok(Self { verifying_key })
     }
@@ -79,7 +83,12 @@ impl UpdateVerifier {
             ));
         }
 
-        let signature = Signature::from_bytes(&signature_bytes.as_slice().try_into().unwrap());
+        let signature = Signature::from_bytes(
+            &signature_bytes
+                .as_slice()
+                .try_into()
+                .expect("signature length verified above"),
+        );
 
         // Verify signature
         self.verifying_key
@@ -127,7 +136,12 @@ impl UpdateVerifier {
                 ));
             }
 
-            let signature = Signature::from_bytes(&signature_bytes.as_slice().try_into().unwrap());
+            let signature = Signature::from_bytes(
+                &signature_bytes
+                    .as_slice()
+                    .try_into()
+                    .expect("signature length verified above"),
+            );
 
             self.verifying_key
                 .verify(chunk_data, &signature)
@@ -160,7 +174,12 @@ impl UpdateVerifier {
             ));
         }
 
-        let signature = Signature::from_bytes(&signature_bytes.as_slice().try_into().unwrap());
+        let signature = Signature::from_bytes(
+            &signature_bytes
+                .as_slice()
+                .try_into()
+                .expect("signature length verified above"),
+        );
 
         // Verify signature
         self.verifying_key
@@ -183,11 +202,13 @@ pub fn sign_data(data: &[u8], signing_key: &ed25519_dalek::SigningKey) -> String
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::fs;
+
     use ed25519_dalek::SigningKey;
     use rand::rngs::OsRng;
-    use std::fs;
     use tempfile::TempDir;
+
+    use super::*;
 
     #[test]
     fn test_binary_verification() -> Result<()> {

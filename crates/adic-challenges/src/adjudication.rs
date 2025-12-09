@@ -1,9 +1,11 @@
-use crate::{ChallengeError, DisputeRuling, FraudProof, Result};
+use std::sync::Arc;
+
 use adic_quorum::{QuorumConfig, QuorumResult, QuorumSelector, QuorumVerifier, QuorumVote};
 use adic_types::{MessageId, PublicKey};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use tracing::info;
+
+use crate::{ChallengeError, DisputeRuling, FraudProof, Result};
 
 /// Result of dispute adjudication
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -305,12 +307,14 @@ impl DisputeAdjudicator {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{FraudEvidence, FraudProof, FraudType};
+    use std::collections::HashMap;
+
     use adic_consensus::ReputationTracker;
     use adic_types::MessageId;
     use adic_vrf::VRFService;
-    use std::collections::HashMap;
+
+    use super::*;
+    use crate::{FraudEvidence, FraudProof, FraudType};
 
     #[tokio::test]
     async fn test_arbitrator_selection() {

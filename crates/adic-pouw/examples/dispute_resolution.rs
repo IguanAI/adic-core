@@ -1,9 +1,13 @@
+use std::sync::Arc;
+
 use adic_app_common::escrow::EscrowManager;
 use adic_consensus::ReputationTracker;
 use adic_crypto::Keypair;
-use adic_economics::storage::MemoryStorage;
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
+use adic_economics::{
+    storage::MemoryStorage,
+    types::{AccountAddress, AdicAmount},
+    BalanceManager,
+};
 /// Advanced example: Dispute Resolution in ADIC PoUW
 ///
 /// This example demonstrates:
@@ -19,7 +23,6 @@ use adic_pouw::*;
 use adic_types::PublicKey;
 use adic_vrf::VRFService;
 use chrono::Utc;
-use std::sync::Arc;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -34,7 +37,7 @@ async fn main() -> Result<()> {
     let balance_mgr = Arc::new(BalanceManager::new(storage));
     let escrow_mgr = Arc::new(EscrowManager::new(balance_mgr.clone()));
     let rep_tracker = Arc::new(ReputationTracker::new(0.9));
-    let vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker.clone()));
+    let _vrf_service = Arc::new(VRFService::new(Default::default(), rep_tracker.clone()));
 
     let dispute_mgr = DisputeManager::new(
         rep_tracker.clone(),
@@ -300,7 +303,7 @@ async fn main() -> Result<()> {
     println!("📊 Updating reputations...");
 
     // Worker loses reputation
-    let worker_old_rep = rep_tracker.get_reputation(&worker).await;
+    let _worker_old_rep = rep_tracker.get_reputation(&worker).await;
     let severity = reputation_mgr.calculate_severity("incorrect_result", 9);
 
     let worker_rep_update = reputation_mgr
@@ -316,7 +319,7 @@ async fn main() -> Result<()> {
     );
 
     // Challenger gains reputation
-    let challenger_old_rep = rep_tracker.get_reputation(&challenger).await;
+    let _challenger_old_rep = rep_tracker.get_reputation(&challenger).await;
     let challenger_rep_update = reputation_mgr
         .update_validator_reputation(&challenger, true, 25)
         .await?;
@@ -367,7 +370,7 @@ async fn main() -> Result<()> {
         actual_output: "expected".to_string(), // Same! Invalid claim
     };
 
-    let dispute_id2 = dispute_mgr
+    let _dispute_id2 = dispute_mgr
         .submit_challenge(
             &task2.task_id,
             &work_result2.result_id,

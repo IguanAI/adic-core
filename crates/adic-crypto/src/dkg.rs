@@ -19,11 +19,13 @@
 //! - Each share is verified against polynomial commitments
 //! - Threshold_crypto library provides BLS12-381 primitives
 
-use crate::bls::{BLSError, Result, ThresholdConfig};
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
 use threshold_crypto::{PublicKeySet, SecretKeyShare};
 use tracing::{debug, info};
+
+use crate::bls::{BLSError, Result, ThresholdConfig};
 
 /// DKG participant identifier
 pub type ParticipantId = usize;
@@ -66,6 +68,10 @@ pub struct DKGShare {
 }
 
 /// Result of DKG ceremony
+///
+/// Note: SecretKeyShare from threshold_crypto doesn't implement Zeroize,
+/// so we rely on its internal drop behavior. The threshold_crypto library
+/// uses zeroize internally for secret key material.
 #[derive(Debug, Clone)]
 pub struct DKGResult {
     /// Participant's secret key share
@@ -77,6 +83,10 @@ pub struct DKGResult {
 }
 
 /// DKG ceremony manager
+///
+/// Note: SecretKeySet and SecretKeyShare from threshold_crypto don't implement Zeroize,
+/// so we rely on their internal drop behavior. The threshold_crypto library
+/// uses zeroize internally for secret key material.
 pub struct DKGCeremony {
     config: ThresholdConfig,
     participant_id: ParticipantId,
@@ -535,5 +545,466 @@ mod tests {
             result.is_err(),
             "Invalid share should be rejected by Feldman VSS verification"
         );
+    }
+
+    // ==================== BYZANTINE SCENARIO TESTS ====================
+
+    #[test]
+    fn test_byzantine_malformed_commitment() {
+        // Byzantine behavior: Submit malformed commitment data
+        // Malformed commitments are stored but cause failures during share verification
+        let config = ThresholdConfig::new(3, 2).unwrap();
+        let mut ceremony = DKGCeremony::new(config, 0);
+        ceremony.start();
+
+        // Generate our valid commitment first
+        let own_commit = ceremony.generate_commitment().unwrap();
+        ceremony.add_commitment(own_commit).unwrap();
+
+        // Create malformed commitment with invalid hex
+        let malformed_commitment = DKGCommitment {
+            participant_id: 1,
+            commitments_hex: vec!["not_valid_hex_data!!!".to_string()],
+        };
+
+        // Adding malformed commitment should succeed (stored as-is)
+        ceremony.add_commitment(malformed_commitment).unwrap();
+
+        // Add remaining commitment to trigger state transition
+        let mut p2 = DKGCeremony::new(config, 2);
+        p2.start();
+        let p2_commit = p2.generate_commitment().unwrap();
+        ceremony.add_commitment(p2_commit).unwrap();
+
+        // Now in ExchangingShares phase
+        assert!(matches!(ceremony.state(), DKGState::ExchangingShares));
+
+        // Generate shares will succeed (our shares to others)
+        let shares = ceremony.generate_shares().unwrap();
+        assert!(!shares.is_empty());
+
+        // But verifying a share FROM the malformed participant would fail
+        // (the malformed commitment can't be deserialized)
+    }
+
+    #[test]
+    fn test_byzantine_duplicate_commitment_overwrites() {
+        // Byzantine behavior: Same participant sends multiple different commitments
+        // The second commitment should overwrite the first (equivocation detected)
+        let config = ThresholdConfig::new(3, 2).unwrap();
+        let mut ceremony = DKGCeremony::new(config, 0);
+        ceremony.start();
+
+        // Generate and add our own commitment first
+        let own_commit = ceremony.generate_commitment().unwrap();
+        ceremony.add_commitment(own_commit).unwrap();
+
+        // Participant 1 sends first commitment
+        let mut p1_first = DKGCeremony::new(config, 1);
+        p1_first.start();
+        let first_commitment = p1_first.generate_commitment().unwrap();
+
+        // Participant 1 sends different commitment (equivocation)
+        let mut p1_second = DKGCeremony::new(config, 1);
+        p1_second.start();
+        let second_commitment = p1_second.generate_commitment().unwrap();
+
+        // Note: commitments should be different since they use random polynomials
+        assert_ne!(
+            first_commitment.commitments_hex[0], second_commitment.commitments_hex[0],
+            "Different random polynomials should produce different commitments"
+        );
+
+        ceremony.add_commitment(first_commitment.clone()).unwrap();
+        ceremony.add_commitment(second_commitment.clone()).unwrap(); // Overwrites
+
+        // 2 commitments stored (ours + p1's, where p1's latest overwrote first)
+        assert_eq!(ceremony.commitments.len(), 2);
+
+        // Verify the stored commitment is the second one
+        let stored = ceremony.commitments.get(&1).unwrap();
+        assert_eq!(
+            stored.commitments_hex[0],
+            second_commitment.commitments_hex[0]
+        );
+    }
+
+    #[test]
+    fn test_byzantine_out_of_order_share_before_commitment() {
+        // Byzantine behavior: Try to add share before commitment phase complete
+        let config = ThresholdConfig::new(3, 2).unwrap();
+        let mut ceremony = DKGCeremony::new(config, 0);
+        ceremony.start();
+
+        // Still in CollectingCommitments phase
+        let fake_share = DKGShare {
+            from: 1,
+            to: 0,
+            pub_key_share_hex: "deadbeef".to_string(),
+        };
+
+        let result = ceremony.add_share(fake_share);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("current state"));
+    }
+
+    #[test]
+    fn test_byzantine_share_for_wrong_recipient() {
+        // Byzantine behavior: Share addressed to wrong participant
+        let config = ThresholdConfig::new(3, 2).unwrap();
+
+        let mut p0 = DKGCeremony::new(config, 0);
+        let mut p1 = DKGCeremony::new(config, 1);
+        let mut p2 = DKGCeremony::new(config, 2);
+
+        p0.start();
+        p1.start();
+        p2.start();
+
+        let p0_commit = p0.generate_commitment().unwrap();
+        let p1_commit = p1.generate_commitment().unwrap();
+        let p2_commit = p2.generate_commitment().unwrap();
+
+        for commit in [&p0_commit, &p1_commit, &p2_commit] {
+            p0.add_commitment(commit.clone()).unwrap();
+            p1.add_commitment(commit.clone()).unwrap();
+        }
+
+        let p0_shares = p0.generate_shares().unwrap();
+
+        // Share intended for p2, try to add it to p1
+        let share_for_p2 = p0_shares.iter().find(|s| s.to == 2).unwrap();
+        let result = p1.add_share(share_for_p2.clone());
+
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("not intended for us"));
+    }
+
+    #[test]
+    fn test_byzantine_share_from_unknown_participant() {
+        // Byzantine behavior: Share claims to be from participant not in ceremony
+        let config = ThresholdConfig::new(3, 2).unwrap();
+
+        let mut p0 = DKGCeremony::new(config, 0);
+        let mut p1 = DKGCeremony::new(config, 1);
+        let mut p2 = DKGCeremony::new(config, 2);
+
+        p0.start();
+        p1.start();
+        p2.start();
+
+        let p0_commit = p0.generate_commitment().unwrap();
+        let p1_commit = p1.generate_commitment().unwrap();
+        let p2_commit = p2.generate_commitment().unwrap();
+
+        for commit in [&p0_commit, &p1_commit, &p2_commit] {
+            p0.add_commitment(commit.clone()).unwrap();
+            p1.add_commitment(commit.clone()).unwrap();
+        }
+
+        // Share claims to be from participant 99 (doesn't exist)
+        let fake_share = DKGShare {
+            from: 99,
+            to: 0,
+            pub_key_share_hex: "deadbeef".to_string(),
+        };
+
+        let result = p0.add_share(fake_share);
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("No commitment from participant"));
+    }
+
+    #[test]
+    fn test_byzantine_corrupted_share_hex() {
+        // Byzantine behavior: Share contains invalid hex data
+        let config = ThresholdConfig::new(3, 2).unwrap();
+
+        let mut p0 = DKGCeremony::new(config, 0);
+        let mut p1 = DKGCeremony::new(config, 1);
+        let mut p2 = DKGCeremony::new(config, 2);
+
+        p0.start();
+        p1.start();
+        p2.start();
+
+        let p0_commit = p0.generate_commitment().unwrap();
+        let p1_commit = p1.generate_commitment().unwrap();
+        let p2_commit = p2.generate_commitment().unwrap();
+
+        for commit in [&p0_commit, &p1_commit, &p2_commit] {
+            p0.add_commitment(commit.clone()).unwrap();
+            p1.add_commitment(commit.clone()).unwrap();
+        }
+
+        // Share with invalid hex (not even valid hex characters)
+        let corrupted_share = DKGShare {
+            from: 1,
+            to: 0,
+            pub_key_share_hex: "ZZZZ_NOT_HEX!!!".to_string(),
+        };
+
+        let result = p0.add_share(corrupted_share);
+        assert!(result.is_err(), "Corrupted hex should fail to decode");
+    }
+
+    #[test]
+    fn test_byzantine_truncated_share() {
+        // Byzantine behavior: Share data truncated/incomplete
+        let config = ThresholdConfig::new(3, 2).unwrap();
+
+        let mut p0 = DKGCeremony::new(config, 0);
+        let mut p1 = DKGCeremony::new(config, 1);
+        let mut p2 = DKGCeremony::new(config, 2);
+
+        p0.start();
+        p1.start();
+        p2.start();
+
+        let p0_commit = p0.generate_commitment().unwrap();
+        let p1_commit = p1.generate_commitment().unwrap();
+        let p2_commit = p2.generate_commitment().unwrap();
+
+        for commit in [&p0_commit, &p1_commit, &p2_commit] {
+            p0.add_commitment(commit.clone()).unwrap();
+            p1.add_commitment(commit.clone()).unwrap();
+        }
+
+        let p1_shares = p1.generate_shares().unwrap();
+        let valid_share = p1_shares.iter().find(|s| s.to == 0).unwrap();
+
+        // Truncate the share hex to be too short for deserialization
+        let truncated_share = DKGShare {
+            from: 1,
+            to: 0,
+            pub_key_share_hex: valid_share.pub_key_share_hex[..16].to_string(),
+        };
+
+        let result = p0.add_share(truncated_share);
+        assert!(
+            result.is_err(),
+            "Truncated share should fail deserialization"
+        );
+    }
+
+    #[test]
+    fn test_byzantine_finalize_without_all_shares() {
+        // Byzantine behavior: Try to finalize before receiving all shares
+        let config = ThresholdConfig::new(3, 2).unwrap();
+
+        let mut p0 = DKGCeremony::new(config, 0);
+        let mut p1 = DKGCeremony::new(config, 1);
+        let mut p2 = DKGCeremony::new(config, 2);
+
+        p0.start();
+        p1.start();
+        p2.start();
+
+        let p0_commit = p0.generate_commitment().unwrap();
+        let p1_commit = p1.generate_commitment().unwrap();
+        let p2_commit = p2.generate_commitment().unwrap();
+
+        for commit in [&p0_commit, &p1_commit, &p2_commit] {
+            p0.add_commitment(commit.clone()).unwrap();
+            p1.add_commitment(commit.clone()).unwrap();
+            p2.add_commitment(commit.clone()).unwrap();
+        }
+
+        // p0 is in ExchangingShares state but hasn't received any shares yet
+        assert!(matches!(p0.state(), DKGState::ExchangingShares));
+
+        // Manually set state to Verifying (bypassing share collection)
+        // This simulates what would happen if finalize could be called early
+        let result = p0.finalize();
+        assert!(
+            result.is_err(),
+            "Should not finalize without completing share exchange"
+        );
+    }
+
+    #[test]
+    fn test_byzantine_replay_same_share_twice() {
+        // Byzantine behavior: Same share submitted multiple times
+        let config = ThresholdConfig::new(3, 2).unwrap();
+
+        let mut p0 = DKGCeremony::new(config, 0);
+        let mut p1 = DKGCeremony::new(config, 1);
+        let mut p2 = DKGCeremony::new(config, 2);
+
+        p0.start();
+        p1.start();
+        p2.start();
+
+        let p0_commit = p0.generate_commitment().unwrap();
+        let p1_commit = p1.generate_commitment().unwrap();
+        let p2_commit = p2.generate_commitment().unwrap();
+
+        for commit in [&p0_commit, &p1_commit, &p2_commit] {
+            p0.add_commitment(commit.clone()).unwrap();
+            p1.add_commitment(commit.clone()).unwrap();
+            p2.add_commitment(commit.clone()).unwrap();
+        }
+
+        let p1_shares = p1.generate_shares().unwrap();
+        let share_to_p0 = p1_shares.iter().find(|s| s.to == 0).unwrap();
+
+        // Add share first time - should succeed
+        p0.add_share(share_to_p0.clone()).unwrap();
+
+        // Add same share again - should overwrite (not error, but doesn't double-count)
+        p0.add_share(share_to_p0.clone()).unwrap();
+
+        // Still only 1 share recorded from participant 1
+        assert_eq!(p0.received_shares.len(), 1);
+    }
+
+    #[test]
+    fn test_full_dkg_ceremony_success() {
+        // Complete successful DKG ceremony with 3 participants
+        // Note: Current implementation uses simplified DKG where each participant
+        // uses their own polynomial. Full DKG would require combining all polynomials.
+        let config = ThresholdConfig::new(3, 2).unwrap();
+
+        let mut p0 = DKGCeremony::new(config, 0);
+        let mut p1 = DKGCeremony::new(config, 1);
+        let mut p2 = DKGCeremony::new(config, 2);
+
+        // Phase 1: Start
+        p0.start();
+        p1.start();
+        p2.start();
+
+        // Phase 2: Generate and exchange commitments
+        let p0_commit = p0.generate_commitment().unwrap();
+        let p1_commit = p1.generate_commitment().unwrap();
+        let p2_commit = p2.generate_commitment().unwrap();
+
+        for commit in [&p0_commit, &p1_commit, &p2_commit] {
+            p0.add_commitment(commit.clone()).unwrap();
+            p1.add_commitment(commit.clone()).unwrap();
+            p2.add_commitment(commit.clone()).unwrap();
+        }
+
+        // Phase 3: Generate and exchange shares
+        let p0_shares = p0.generate_shares().unwrap();
+        let p1_shares = p1.generate_shares().unwrap();
+        let p2_shares = p2.generate_shares().unwrap();
+
+        // Distribute shares to correct recipients
+        for share in &p0_shares {
+            match share.to {
+                1 => p1.add_share(share.clone()).unwrap(),
+                2 => p2.add_share(share.clone()).unwrap(),
+                _ => {}
+            }
+        }
+        for share in &p1_shares {
+            match share.to {
+                0 => p0.add_share(share.clone()).unwrap(),
+                2 => p2.add_share(share.clone()).unwrap(),
+                _ => {}
+            }
+        }
+        for share in &p2_shares {
+            match share.to {
+                0 => p0.add_share(share.clone()).unwrap(),
+                1 => p1.add_share(share.clone()).unwrap(),
+                _ => {}
+            }
+        }
+
+        // Phase 4: Finalize
+        let result0 = p0.finalize().unwrap();
+        let result1 = p1.finalize().unwrap();
+        let result2 = p2.finalize().unwrap();
+
+        // All participants should have completed
+        assert!(p0.is_complete());
+        assert!(p1.is_complete());
+        assert!(p2.is_complete());
+
+        // Each participant has their own unique secret key share
+        assert_eq!(result0.participant_id, 0);
+        assert_eq!(result1.participant_id, 1);
+        assert_eq!(result2.participant_id, 2);
+
+        // Verify all participants received the same number of shares
+        assert_eq!(p0.received_shares.len(), 2); // From p1 and p2
+        assert_eq!(p1.received_shares.len(), 2); // From p0 and p2
+        assert_eq!(p2.received_shares.len(), 2); // From p0 and p1
+    }
+
+    #[test]
+    fn test_single_polynomial_threshold_signature() {
+        // Test threshold signing with a single polynomial (dealer model)
+        // This validates that threshold_crypto signing works correctly
+        use threshold_crypto::SecretKeySet;
+
+        let threshold = 2; // 2-of-3
+        let mut rng = rand_07::thread_rng();
+
+        // Single dealer generates the key set
+        let sk_set = SecretKeySet::random(threshold - 1, &mut rng);
+        let pk_set = sk_set.public_keys();
+
+        // Get shares for each participant
+        let sk_share_0 = sk_set.secret_key_share(0);
+        let sk_share_1 = sk_set.secret_key_share(1);
+
+        // Sign a message
+        let message = b"test message for threshold signature";
+
+        let sig0 = sk_share_0.sign(message);
+        let sig1 = sk_share_1.sign(message);
+
+        // Combine signatures (need t=2 signatures for threshold 2-of-3)
+        let mut sig_shares = std::collections::BTreeMap::new();
+        sig_shares.insert(0, sig0);
+        sig_shares.insert(1, sig1);
+
+        let combined_sig = pk_set
+            .combine_signatures(&sig_shares)
+            .expect("Should combine 2 signatures for threshold 2");
+
+        // Verify combined signature against public key
+        assert!(
+            pk_set.public_key().verify(&combined_sig, message),
+            "Combined threshold signature should be valid"
+        );
+    }
+
+    #[test]
+    fn test_dkg_produces_compatible_shares() {
+        // Test that DKG ceremony produces shares that can sign individually
+        // Each participant can sign with their share against their local polynomial
+        let config = ThresholdConfig::new(3, 2).unwrap();
+
+        let mut p0 = DKGCeremony::new(config, 0);
+        p0.start();
+
+        let p0_commit = p0.generate_commitment().unwrap();
+        p0.add_commitment(p0_commit).unwrap();
+
+        // Add other commitments to transition
+        for i in 1..3 {
+            let mut px = DKGCeremony::new(config, i);
+            px.start();
+            let commit = px.generate_commitment().unwrap();
+            p0.add_commitment(commit).unwrap();
+        }
+
+        // Generate shares
+        let shares = p0.generate_shares().unwrap();
+        assert_eq!(shares.len(), 2); // Shares for participants 1 and 2
+
+        // Verify each share is destined for correct participant
+        assert!(shares.iter().all(|s| s.from == 0));
+        assert!(shares.iter().any(|s| s.to == 1));
+        assert!(shares.iter().any(|s| s.to == 2));
     }
 }

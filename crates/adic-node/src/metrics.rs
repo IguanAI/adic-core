@@ -1,5 +1,6 @@
-use prometheus::{Histogram, HistogramOpts, IntCounter, IntGauge, Registry, TextEncoder};
 use std::sync::Arc;
+
+use prometheus::{Histogram, HistogramOpts, IntCounter, IntGauge, Registry, TextEncoder};
 
 #[derive(Clone)]
 pub struct Metrics {
@@ -16,6 +17,7 @@ pub struct Metrics {
     // Admissibility Metrics
     pub admissibility_checks_total: IntCounter,
     pub admissibility_s_failures: IntCounter,
+    pub admissibility_c1_failures: IntCounter,
     pub admissibility_c2_failures: IntCounter,
     pub admissibility_c3_failures: IntCounter,
 
@@ -111,362 +113,398 @@ impl Metrics {
         let registry = Arc::new(Registry::new());
 
         let messages_submitted =
-            IntCounter::new("adic_messages_submitted_total", "Total messages submitted").unwrap();
+            IntCounter::new("adic_messages_submitted_total", "Total messages submitted")
+                .expect("metric: adic_messages_submitted_total");
         let messages_processed =
-            IntCounter::new("adic_messages_processed_total", "Total messages processed").unwrap();
+            IntCounter::new("adic_messages_processed_total", "Total messages processed")
+                .expect("metric: adic_messages_processed_total");
         let messages_failed =
-            IntCounter::new("adic_messages_failed_total", "Total messages failed").unwrap();
+            IntCounter::new("adic_messages_failed_total", "Total messages failed")
+                .expect("metric: adic_messages_failed_total");
 
-        let mrw_attempts_total =
-            IntCounter::new("adic_mrw_attempts_total", "Total MRW attempts").unwrap();
-        let mrw_widens_total =
-            IntCounter::new("adic_mrw_widens_total", "Total MRW widens").unwrap();
+        let mrw_attempts_total = IntCounter::new("adic_mrw_attempts_total", "Total MRW attempts")
+            .expect("metric: adic_mrw_attempts_total");
+        let mrw_widens_total = IntCounter::new("adic_mrw_widens_total", "Total MRW widens")
+            .expect("metric: adic_mrw_widens_total");
         let mrw_selection_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_mrw_selection_duration_seconds",
             "MRW selection duration",
         ))
-        .unwrap();
+        .expect("metric: adic_mrw_selection_duration_seconds");
 
         let admissibility_checks_total = IntCounter::new(
             "adic_admissibility_checks_total",
             "Total admissibility checks",
         )
-        .unwrap();
+        .expect("metric: adic_admissibility_checks_total");
         let admissibility_s_failures = IntCounter::new(
             "adic_admissibility_s_failures_total",
             "Admissibility S failures",
         )
-        .unwrap();
+        .expect("metric: adic_admissibility_s_failures_total");
+        let admissibility_c1_failures = IntCounter::new(
+            "adic_admissibility_c1_failures_total",
+            "Admissibility C1 failures (parent not in p-adic ball)",
+        )
+        .expect("metric: adic_admissibility_c1_failures_total");
         let admissibility_c2_failures = IntCounter::new(
             "adic_admissibility_c2_failures_total",
             "Admissibility C2 failures",
         )
-        .unwrap();
+        .expect("metric: adic_admissibility_c2_failures_total");
         let admissibility_c3_failures = IntCounter::new(
             "adic_admissibility_c3_failures_total",
             "Admissibility C3 failures",
         )
-        .unwrap();
+        .expect("metric: adic_admissibility_c3_failures_total");
 
         let finalizations_total =
-            IntCounter::new("adic_finalizations_total", "Total finalizations").unwrap();
-        let kcore_size = IntGauge::new("adic_kcore_size", "K-core size").unwrap();
+            IntCounter::new("adic_finalizations_total", "Total finalizations")
+                .expect("metric: adic_finalizations_total");
+        let kcore_size =
+            IntGauge::new("adic_kcore_size", "K-core size").expect("metric: adic_kcore_size");
         let finality_depth = Histogram::with_opts(HistogramOpts::new(
             "adic_finality_depth_seconds",
             "Finality depth",
         ))
-        .unwrap();
+        .expect("metric: adic_finality_depth_seconds");
 
         // F2 finality metrics
         let f2_computation_time = Histogram::with_opts(HistogramOpts::new(
             "adic_f2_computation_time_seconds",
             "F2 persistent homology computation time",
         ))
-        .unwrap();
+        .expect("metric: adic_f2_computation_time_seconds");
         let f2_timeout_count =
-            IntCounter::new("adic_f2_timeout_total", "Total F2 computation timeouts").unwrap();
+            IntCounter::new("adic_f2_timeout_total", "Total F2 computation timeouts")
+                .expect("metric: adic_f2_timeout_total");
         let f1_fallback_count = IntCounter::new(
             "adic_f1_fallback_total",
             "Total F1 fallbacks after F2 timeout",
         )
-        .unwrap();
+        .expect("metric: adic_f1_fallback_total");
         let finality_method_used = IntGauge::new(
             "adic_finality_method_used",
             "Current finality method (0=pending, 1=F1, 2=F2)",
         )
-        .unwrap();
+        .expect("metric: adic_finality_method_used");
 
         let signature_verifications = IntCounter::new(
             "adic_signature_verifications_total",
             "Total signature verifications",
         )
-        .unwrap();
+        .expect("metric: adic_signature_verifications_total");
         let signature_failures =
-            IntCounter::new("adic_signature_failures_total", "Total signature failures").unwrap();
+            IntCounter::new("adic_signature_failures_total", "Total signature failures")
+                .expect("metric: adic_signature_failures_total");
 
-        let current_tips = IntGauge::new("adic_current_tips", "Current tips").unwrap();
-        let dag_messages = IntGauge::new("adic_dag_messages", "Total DAG messages").unwrap();
+        let current_tips =
+            IntGauge::new("adic_current_tips", "Current tips").expect("metric: adic_current_tips");
+        let dag_messages = IntGauge::new("adic_dag_messages", "Total DAG messages")
+            .expect("metric: adic_dag_messages");
 
         let events_emitted_total = IntCounter::new(
             "adic_events_emitted_total",
             "Total events emitted to subscribers",
         )
-        .unwrap();
+        .expect("metric: adic_events_emitted_total");
         let websocket_connections =
-            IntGauge::new("adic_websocket_connections", "Active WebSocket connections").unwrap();
-        let sse_connections =
-            IntGauge::new("adic_sse_connections", "Active SSE connections").unwrap();
+            IntGauge::new("adic_websocket_connections", "Active WebSocket connections")
+                .expect("metric: adic_websocket_connections");
+        let sse_connections = IntGauge::new("adic_sse_connections", "Active SSE connections")
+            .expect("metric: adic_sse_connections");
         let websocket_messages_sent = IntCounter::new(
             "adic_websocket_messages_sent_total",
             "Total WebSocket messages sent",
         )
-        .unwrap();
+        .expect("metric: adic_websocket_messages_sent_total");
         let sse_messages_sent =
-            IntCounter::new("adic_sse_messages_sent_total", "Total SSE messages sent").unwrap();
+            IntCounter::new("adic_sse_messages_sent_total", "Total SSE messages sent")
+                .expect("metric: adic_sse_messages_sent_total");
 
         // Foundation Layer - VRF Metrics
         let vrf_commits_total =
-            IntCounter::new("adic_vrf_commits_total", "Total VRF commits submitted").unwrap();
+            IntCounter::new("adic_vrf_commits_total", "Total VRF commits submitted")
+                .expect("metric: adic_vrf_commits_total");
         let vrf_reveals_total =
-            IntCounter::new("adic_vrf_reveals_total", "Total VRF reveals submitted").unwrap();
+            IntCounter::new("adic_vrf_reveals_total", "Total VRF reveals submitted")
+                .expect("metric: adic_vrf_reveals_total");
         let vrf_finalizations_total = IntCounter::new(
             "adic_vrf_finalizations_total",
             "Total VRF epoch finalizations",
         )
-        .unwrap();
+        .expect("metric: adic_vrf_finalizations_total");
         let vrf_commit_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_vrf_commit_duration_seconds",
             "VRF commit operation duration",
         ))
-        .unwrap();
+        .expect("metric: adic_vrf_commit_duration_seconds");
         let vrf_reveal_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_vrf_reveal_duration_seconds",
             "VRF reveal operation duration",
         ))
-        .unwrap();
+        .expect("metric: adic_vrf_reveal_duration_seconds");
         let vrf_finalize_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_vrf_finalize_duration_seconds",
             "VRF finalization operation duration",
         ))
-        .unwrap();
+        .expect("metric: adic_vrf_finalize_duration_seconds");
 
         // Foundation Layer - Quorum Selection Metrics
         let quorum_selections_total = IntCounter::new(
             "adic_quorum_selections_total",
             "Total quorum committee selections",
         )
-        .unwrap();
+        .expect("metric: adic_quorum_selections_total");
         let quorum_selection_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_quorum_selection_duration_seconds",
             "Quorum committee selection duration",
         ))
-        .unwrap();
+        .expect("metric: adic_quorum_selection_duration_seconds");
         let quorum_committee_size = IntGauge::new(
             "adic_quorum_committee_size",
             "Current quorum committee size",
         )
-        .unwrap();
+        .expect("metric: adic_quorum_committee_size");
         let quorum_votes_total =
-            IntCounter::new("adic_quorum_votes_total", "Total quorum votes processed").unwrap();
+            IntCounter::new("adic_quorum_votes_total", "Total quorum votes processed")
+                .expect("metric: adic_quorum_votes_total");
         let quorum_votes_passed =
-            IntCounter::new("adic_quorum_votes_passed", "Total quorum votes that passed").unwrap();
+            IntCounter::new("adic_quorum_votes_passed", "Total quorum votes that passed")
+                .expect("metric: adic_quorum_votes_passed");
         let quorum_votes_failed =
-            IntCounter::new("adic_quorum_votes_failed", "Total quorum votes that failed").unwrap();
+            IntCounter::new("adic_quorum_votes_failed", "Total quorum votes that failed")
+                .expect("metric: adic_quorum_votes_failed");
         let quorum_vote_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_quorum_vote_duration_seconds",
             "Quorum vote processing duration",
         ))
-        .unwrap();
+        .expect("metric: adic_quorum_vote_duration_seconds");
 
         // Foundation Layer - Challenge Metrics
         let challenge_windows_opened = IntCounter::new(
             "adic_challenge_windows_opened_total",
             "Total challenge windows opened",
         )
-        .unwrap();
+        .expect("metric: adic_challenge_windows_opened_total");
         let challenges_submitted = IntCounter::new(
             "adic_challenges_submitted_total",
             "Total challenges submitted",
         )
-        .unwrap();
+        .expect("metric: adic_challenges_submitted_total");
         let fraud_proofs_submitted = IntCounter::new(
             "adic_fraud_proofs_submitted_total",
             "Total fraud proofs submitted",
         )
-        .unwrap();
+        .expect("metric: adic_fraud_proofs_submitted_total");
         let fraud_proofs_verified = IntCounter::new(
             "adic_fraud_proofs_verified_total",
             "Total fraud proofs verified as valid",
         )
-        .unwrap();
+        .expect("metric: adic_fraud_proofs_verified_total");
         let fraud_proofs_rejected = IntCounter::new(
             "adic_fraud_proofs_rejected_total",
             "Total fraud proofs rejected as invalid",
         )
-        .unwrap();
+        .expect("metric: adic_fraud_proofs_rejected_total");
         let arbitrations_started = IntCounter::new(
             "adic_arbitrations_started_total",
             "Total arbitrations started",
         )
-        .unwrap();
+        .expect("metric: adic_arbitrations_started_total");
         let arbitrations_completed = IntCounter::new(
             "adic_arbitrations_completed_total",
             "Total arbitrations completed",
         )
-        .unwrap();
+        .expect("metric: adic_arbitrations_completed_total");
         let challenge_windows_active = IntGauge::new(
             "adic_challenge_windows_active",
             "Number of active challenge windows",
         )
-        .unwrap();
+        .expect("metric: adic_challenge_windows_active");
 
         // Foundation Layer - Escrow Metrics
         let escrow_locks_total =
-            IntCounter::new("adic_escrow_locks_total", "Total escrow locks created").unwrap();
+            IntCounter::new("adic_escrow_locks_total", "Total escrow locks created")
+                .expect("metric: adic_escrow_locks_total");
         let escrow_releases_total =
-            IntCounter::new("adic_escrow_releases_total", "Total escrow funds released").unwrap();
+            IntCounter::new("adic_escrow_releases_total", "Total escrow funds released")
+                .expect("metric: adic_escrow_releases_total");
         let escrow_slashes_total =
-            IntCounter::new("adic_escrow_slashes_total", "Total escrow funds slashed").unwrap();
+            IntCounter::new("adic_escrow_slashes_total", "Total escrow funds slashed")
+                .expect("metric: adic_escrow_slashes_total");
         let escrow_refunds_total =
-            IntCounter::new("adic_escrow_refunds_total", "Total escrow funds refunded").unwrap();
+            IntCounter::new("adic_escrow_refunds_total", "Total escrow funds refunded")
+                .expect("metric: adic_escrow_refunds_total");
         let escrow_lock_duration = Histogram::with_opts(HistogramOpts::new(
             "adic_escrow_lock_duration_seconds",
             "Escrow lock operation duration",
         ))
-        .unwrap();
+        .expect("metric: adic_escrow_lock_duration_seconds");
         let escrow_locked_amount = IntGauge::new(
             "adic_escrow_locked_amount_adic",
             "Total amount currently locked in escrow (in ADIC)",
         )
-        .unwrap();
+        .expect("metric: adic_escrow_locked_amount_adic");
 
         registry
             .register(Box::new(messages_submitted.clone()))
-            .unwrap();
+            .expect("register: messages_submitted");
         registry
             .register(Box::new(messages_processed.clone()))
-            .unwrap();
+            .expect("register: messages_processed");
         registry
             .register(Box::new(messages_failed.clone()))
-            .unwrap();
+            .expect("register: messages_failed");
         registry
             .register(Box::new(mrw_attempts_total.clone()))
-            .unwrap();
+            .expect("register: mrw_attempts_total");
         registry
             .register(Box::new(mrw_widens_total.clone()))
-            .unwrap();
+            .expect("register: mrw_widens_total");
         registry
             .register(Box::new(mrw_selection_duration.clone()))
-            .unwrap();
+            .expect("register: mrw_selection_duration");
         registry
             .register(Box::new(admissibility_checks_total.clone()))
-            .unwrap();
+            .expect("register: admissibility_checks_total");
         registry
             .register(Box::new(admissibility_s_failures.clone()))
-            .unwrap();
+            .expect("register: admissibility_s_failures");
+        registry
+            .register(Box::new(admissibility_c1_failures.clone()))
+            .expect("register: admissibility_c1_failures");
         registry
             .register(Box::new(admissibility_c2_failures.clone()))
-            .unwrap();
+            .expect("register: admissibility_c2_failures");
         registry
             .register(Box::new(admissibility_c3_failures.clone()))
-            .unwrap();
+            .expect("register: admissibility_c3_failures");
         registry
             .register(Box::new(finalizations_total.clone()))
-            .unwrap();
-        registry.register(Box::new(kcore_size.clone())).unwrap();
-        registry.register(Box::new(finality_depth.clone())).unwrap();
+            .expect("register: finalizations_total");
+        registry
+            .register(Box::new(kcore_size.clone()))
+            .expect("register: kcore_size");
+        registry
+            .register(Box::new(finality_depth.clone()))
+            .expect("register: finality_depth");
         registry
             .register(Box::new(f2_computation_time.clone()))
-            .unwrap();
+            .expect("register: f2_computation_time");
         registry
             .register(Box::new(f2_timeout_count.clone()))
-            .unwrap();
+            .expect("register: f2_timeout_count");
         registry
             .register(Box::new(f1_fallback_count.clone()))
-            .unwrap();
+            .expect("register: f1_fallback_count");
         registry
             .register(Box::new(finality_method_used.clone()))
-            .unwrap();
+            .expect("register: finality_method_used");
         registry
             .register(Box::new(signature_verifications.clone()))
-            .unwrap();
+            .expect("register: signature_verifications");
         registry
             .register(Box::new(signature_failures.clone()))
-            .unwrap();
-        registry.register(Box::new(current_tips.clone())).unwrap();
-        registry.register(Box::new(dag_messages.clone())).unwrap();
+            .expect("register: signature_failures");
+        registry
+            .register(Box::new(current_tips.clone()))
+            .expect("register: current_tips");
+        registry
+            .register(Box::new(dag_messages.clone()))
+            .expect("register: dag_messages");
         registry
             .register(Box::new(events_emitted_total.clone()))
-            .unwrap();
+            .expect("register: events_emitted_total");
         registry
             .register(Box::new(websocket_connections.clone()))
-            .unwrap();
+            .expect("register: websocket_connections");
         registry
             .register(Box::new(sse_connections.clone()))
-            .unwrap();
+            .expect("register: sse_connections");
         registry
             .register(Box::new(websocket_messages_sent.clone()))
-            .unwrap();
+            .expect("register: websocket_messages_sent");
         registry
             .register(Box::new(sse_messages_sent.clone()))
-            .unwrap();
+            .expect("register: sse_messages_sent");
 
         // Register Foundation Layer - VRF metrics
         registry
             .register(Box::new(vrf_commits_total.clone()))
-            .unwrap();
+            .expect("register: vrf_commits_total");
         registry
             .register(Box::new(vrf_reveals_total.clone()))
-            .unwrap();
+            .expect("register: vrf_reveals_total");
         registry
             .register(Box::new(vrf_finalizations_total.clone()))
-            .unwrap();
+            .expect("register: vrf_finalizations_total");
         registry
             .register(Box::new(vrf_commit_duration.clone()))
-            .unwrap();
+            .expect("register: vrf_commit_duration");
         registry
             .register(Box::new(vrf_reveal_duration.clone()))
-            .unwrap();
+            .expect("register: vrf_reveal_duration");
         registry
             .register(Box::new(vrf_finalize_duration.clone()))
-            .unwrap();
+            .expect("register: vrf_finalize_duration");
 
         // Register Foundation Layer - Quorum metrics
         registry
             .register(Box::new(quorum_selections_total.clone()))
-            .unwrap();
+            .expect("register: quorum_selections_total");
         registry
             .register(Box::new(quorum_selection_duration.clone()))
-            .unwrap();
+            .expect("register: quorum_selection_duration");
         registry
             .register(Box::new(quorum_committee_size.clone()))
-            .unwrap();
+            .expect("register: quorum_committee_size");
 
         // Register Foundation Layer - Challenge metrics
         registry
             .register(Box::new(challenge_windows_opened.clone()))
-            .unwrap();
+            .expect("register: challenge_windows_opened");
         registry
             .register(Box::new(challenges_submitted.clone()))
-            .unwrap();
+            .expect("register: challenges_submitted");
         registry
             .register(Box::new(fraud_proofs_submitted.clone()))
-            .unwrap();
+            .expect("register: fraud_proofs_submitted");
         registry
             .register(Box::new(fraud_proofs_verified.clone()))
-            .unwrap();
+            .expect("register: fraud_proofs_verified");
         registry
             .register(Box::new(fraud_proofs_rejected.clone()))
-            .unwrap();
+            .expect("register: fraud_proofs_rejected");
         registry
             .register(Box::new(arbitrations_started.clone()))
-            .unwrap();
+            .expect("register: arbitrations_started");
         registry
             .register(Box::new(arbitrations_completed.clone()))
-            .unwrap();
+            .expect("register: arbitrations_completed");
         registry
             .register(Box::new(challenge_windows_active.clone()))
-            .unwrap();
+            .expect("register: challenge_windows_active");
 
         // Register Foundation Layer - Escrow metrics
         registry
             .register(Box::new(escrow_locks_total.clone()))
-            .unwrap();
+            .expect("register: escrow_locks_total");
         registry
             .register(Box::new(escrow_releases_total.clone()))
-            .unwrap();
+            .expect("register: escrow_releases_total");
         registry
             .register(Box::new(escrow_slashes_total.clone()))
-            .unwrap();
+            .expect("register: escrow_slashes_total");
         registry
             .register(Box::new(escrow_refunds_total.clone()))
-            .unwrap();
+            .expect("register: escrow_refunds_total");
         registry
             .register(Box::new(escrow_lock_duration.clone()))
-            .unwrap();
+            .expect("register: escrow_lock_duration");
         registry
             .register(Box::new(escrow_locked_amount.clone()))
-            .unwrap();
+            .expect("register: escrow_locked_amount");
 
         Self {
             registry,
@@ -478,6 +516,7 @@ impl Metrics {
             mrw_selection_duration,
             admissibility_checks_total,
             admissibility_s_failures,
+            admissibility_c1_failures,
             admissibility_c2_failures,
             admissibility_c3_failures,
             finalizations_total,

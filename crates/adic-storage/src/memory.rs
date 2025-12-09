@@ -1,9 +1,13 @@
-use crate::backend::{Result, StorageBackend, StorageError, StorageStats};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
+
 use adic_types::{AdicMessage, MessageId, PublicKey};
 use async_trait::async_trait;
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
 use tokio::sync::RwLock;
+
+use crate::backend::{Result, StorageBackend, StorageError, StorageStats};
 
 // Type aliases for complex types
 type MetadataMap = Arc<RwLock<HashMap<(MessageId, String), Vec<u8>>>>;
@@ -331,9 +335,10 @@ impl Clone for MemoryBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, QpDigits};
     use chrono::Utc;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_memory_backend_basic() {

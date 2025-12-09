@@ -1,14 +1,5 @@
-use crate::api_governance::{governance_routes, GovernanceApiState};
-use crate::api_sse;
-use crate::api_storage_market::{storage_market_routes, StorageMarketApiState};
-use crate::api_ws;
-use crate::auth::{auth_middleware, rate_limit_middleware, AuthUser};
-use crate::cert_authority::{self, CertificateAuthority};
-use crate::economics_api::{economics_routes, EconomicsApiState};
-use crate::metrics;
-use crate::node::AdicNode;
-use crate::openapi::ApiDoc;
-use crate::wallet_registry::WalletRegistrationRequest;
+use std::{collections::HashMap, sync::Arc};
+
 use adic_economics::address_encoding::{decode_address, encode_address};
 use adic_math::ball_id;
 use adic_types::{ConflictId, MessageId, PublicKey, QpDigits};
@@ -22,12 +13,24 @@ use axum::{
 };
 use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::task::JoinHandle;
 use tracing::{debug, info};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+
+use crate::{
+    api_governance::{governance_routes, GovernanceApiState},
+    api_sse,
+    api_storage_market::{storage_market_routes, StorageMarketApiState},
+    api_ws,
+    auth::{auth_middleware, rate_limit_middleware, AuthUser},
+    cert_authority::{self, CertificateAuthority},
+    economics_api::{economics_routes, EconomicsApiState},
+    metrics,
+    node::AdicNode,
+    openapi::ApiDoc,
+    wallet_registry::WalletRegistrationRequest,
+};
 
 #[derive(Clone)]
 struct AppState {
@@ -194,6 +197,7 @@ fn consensus_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/finality/:id", get(get_finality_artifact))
         .route("/finality/kcore/metrics", get(get_kcore_metrics))
+        .route("/finality/f2/metrics", get(get_f2_metrics))
         .route("/conflicts", get(get_all_conflicts))
         .route("/conflicts/:id", get(get_conflict_details))
         .route("/mrw/traces", get(get_mrw_traces))
@@ -514,12 +518,30 @@ async fn get_streaming_health(State(state): State<Arc<AppState>>) -> Response {
     (StatusCode::OK, Json(response)).into_response()
 }
 
+/// Maximum message content size (1 MB)
+const MAX_MESSAGE_CONTENT_SIZE: usize = 1_048_576;
+
 async fn submit_message(
     _auth: AuthUser,
     State(state): State<Arc<AppState>>,
     Json(req): Json<SubmitMessageRequest>,
 ) -> Response {
     state.metrics.messages_submitted.inc();
+
+    // Validate message content size to prevent DoS
+    if req.content.len() > MAX_MESSAGE_CONTENT_SIZE {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(ErrorResponse {
+                error: format!(
+                    "Message content too large: {} bytes exceeds maximum of {} bytes",
+                    req.content.len(),
+                    MAX_MESSAGE_CONTENT_SIZE
+                ),
+            }),
+        )
+            .into_response();
+    }
 
     // Decode adic1... address to public key
     let proposer_pk = match decode_address(&req.proposer_address) {
@@ -592,8 +614,8 @@ async fn submit_message(
         }
     }
 
-    // Check balance for deposit requirement
-    let deposit_amount = state.node.get_deposit_amount();
+    // Check balance for deposit requirement (governable via AdicParams.deposit)
+    let deposit_amount = state.node.get_deposit_amount().await;
     let proposer_address = adic_economics::AccountAddress::from_public_key(&proposer_pk);
 
     match state
@@ -730,11 +752,12 @@ async fn submit_message(
                     timestamp: chrono::Utc::now(),
                 });
 
+            let deposit = state.node.get_deposit_amount().await;
             (
                 StatusCode::OK,
                 Json(SubmitMessageResponse {
                     message_id: hex::encode(message_id.as_bytes()),
-                    deposit_escrowed: Some(state.node.get_deposit_amount().to_adic()),
+                    deposit_escrowed: Some(deposit.to_adic()),
                 }),
             )
                 .into_response()
@@ -782,7 +805,7 @@ async fn get_message(State(state): State<Arc<AppState>>, Path(id): Path<String>)
                 },
                 "content": general_purpose::STANDARD.encode(&message.data),  // Use base64 per API spec
                 "timestamp": message.meta.timestamp.to_rfc3339(),
-                "proposer": encode_address(&message.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
+                "proposer": encode_address(message.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
                 "signature": hex::encode(message.signature.as_bytes()),
                 "depth": depth,
             });
@@ -1239,7 +1262,7 @@ async fn get_all_reputations(State(state): State<Arc<AppState>>) -> Response {
     let mut reputations = HashMap::new();
 
     for (pubkey, score) in scores {
-        let address = encode_address(&pubkey.as_bytes()).unwrap_or_else(|_| "invalid".to_string());
+        let address = encode_address(pubkey.as_bytes()).unwrap_or_else(|_| "invalid".to_string());
         reputations.insert(address, score.value);
     }
 
@@ -1501,7 +1524,7 @@ async fn get_deposits_summary(State(state): State<Arc<AppState>>) -> Response {
         "recent_deposits": recent_deposits.iter().map(|deposit| {
             serde_json::json!({
                 "message_id": hex::encode(deposit.message_id.as_bytes()),
-                "proposer": encode_address(&deposit.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
+                "proposer": encode_address(deposit.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
                 "amount": deposit.amount,
                 "status": format!("{:?}", deposit.status),
                 "timestamp": deposit.timestamp,
@@ -1529,7 +1552,7 @@ async fn get_deposit_status(
         Ok(Some(deposit)) => {
             let response = serde_json::json!({
                 "message_id": hex::encode(deposit.message_id.as_bytes()),
-                "proposer": encode_address(&deposit.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
+                "proposer": encode_address(deposit.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
                 "amount": deposit.amount,
                 "status": format!("{:?}", deposit.status),
                 "timestamp": deposit.timestamp,
@@ -1674,7 +1697,7 @@ async fn get_messages_bulk(
                     },
                     "content": general_purpose::STANDARD.encode(&message.data),
                     "timestamp": message.meta.timestamp.to_rfc3339(),
-                    "proposer": encode_address(&message.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
+                    "proposer": encode_address(message.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
                     "signature": hex::encode(message.signature.as_bytes()),
                     "depth": depth,
                 });
@@ -1779,7 +1802,7 @@ async fn get_messages_range(
             },
             "content": general_purpose::STANDARD.encode(&message.data),
             "timestamp": message.meta.timestamp.to_rfc3339(),
-            "proposer": encode_address(&message.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
+            "proposer": encode_address(message.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
             "signature": hex::encode(message.signature.as_bytes()),
             "depth": depth,
         });
@@ -1861,7 +1884,7 @@ async fn get_messages_since(
             },
             "content": general_purpose::STANDARD.encode(&message.data),
             "timestamp": message.meta.timestamp.to_rfc3339(),
-            "proposer": encode_address(&message.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
+            "proposer": encode_address(message.proposer_pk.as_bytes()).unwrap_or_else(|_| "invalid".to_string()),
             "signature": hex::encode(message.signature.as_bytes()),
             "depth": depth,
         });
@@ -2364,6 +2387,55 @@ async fn get_kcore_metrics(State(state): State<Arc<AppState>>) -> Response {
             "average_depth": average_depth,
         },
         "recent_finalizations": kcore_analyses,
+        "timestamp": chrono::Utc::now().to_rfc3339(),
+    });
+
+    (StatusCode::OK, Json(response)).into_response()
+}
+
+/// Get F2 (persistent homology) finality metrics
+async fn get_f2_metrics(State(state): State<Arc<AppState>>) -> Response {
+    // Get F2 timing statistics
+    let timing_stats = state.node.finality.get_finality_timing_stats().await;
+
+    // Get current F2 configuration
+    let config = state.node.finality.get_finality_config().await;
+
+    // Get finality stats for overall counts
+    let finality_stats = state.node.finality.get_stats().await;
+
+    // Format timing metrics
+    let f2_avg_ms = timing_stats
+        .f2_avg
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let f2_p95_ms = timing_stats
+        .f2_p95
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+
+    let response = serde_json::json!({
+        "enabled": config.f2_enabled,
+        "parameters": {
+            "epsilon": config.epsilon,
+            "timeout_ms": config.f2_timeout_ms,
+            "dimension": 3,  // d = 3 as per paper
+            "radius": 5,     // Δ = 5 as per paper
+        },
+        "timing": {
+            "average_ms": f2_avg_ms,
+            "p95_ms": f2_p95_ms,
+            "sample_count": timing_stats.f2_sample_size,
+        },
+        "stats": {
+            "finalized_count": finality_stats.finalized_count,
+            "pending_count": finality_stats.pending_count,
+        },
+        "paper_spec": {
+            "description": "Per ADIC-DAG paper: F2 uses persistent homology with H_d stability and H_{d-1} bottleneck distance",
+            "epsilon_threshold": 0.1,
+            "window_size_delta": 5,
+        },
         "timestamp": chrono::Utc::now().to_rfc3339(),
     });
 

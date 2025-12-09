@@ -1,5 +1,6 @@
-use adic_node::{AdicNode, NodeConfig};
 use std::sync::Arc;
+
+use adic_node::{AdicNode, NodeConfig};
 use tempfile::TempDir;
 
 #[tokio::test]

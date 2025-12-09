@@ -1,7 +1,11 @@
-use super::matrix::{BoundaryMatrix, ColIndex, RowIndex};
-use super::simplex::SimplicialComplex;
 use std::collections::HashMap;
+
 use tracing::{debug, info};
+
+use super::{
+    matrix::{BoundaryMatrix, ColIndex, RowIndex},
+    simplex::SimplicialComplex,
+};
 
 /// Result of boundary matrix reduction
 /// Contains information about which simplices pair up (birth-death pairs)
@@ -114,7 +118,9 @@ pub fn reduce_with_clearing(
 
             if filtered.len() != column_data.len() {
                 cleared_count += column_data.len() - filtered.len();
-                *matrix.get_column_mut(col).unwrap() = filtered;
+                *matrix
+                    .get_column_mut(col)
+                    .expect("column exists after get_column succeeded") = filtered;
             }
         }
 

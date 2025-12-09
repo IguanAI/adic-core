@@ -3,14 +3,17 @@
 //! Tests for the VRF grace period security feature that prevents predictable
 //! storage challenges by enforcing VRF randomness for recent epochs.
 
+use std::sync::Arc;
+
 use adic_challenges::{ChallengeConfig, ChallengeWindowManager};
 use adic_consensus::ReputationTracker;
 use adic_economics::{storage::MemoryStorage, AccountAddress, AdicAmount, BalanceManager};
-use adic_storage_market::proof::{ProofCycleConfig, ProofCycleManager};
-use adic_storage_market::types::{FinalityStatus, StorageDeal, StorageDealStatus};
+use adic_storage_market::{
+    proof::{ProofCycleConfig, ProofCycleManager},
+    types::{FinalityStatus, StorageDeal, StorageDealStatus},
+};
 use adic_types::Signature;
 use adic_vrf::VRFService;
-use std::sync::Arc;
 
 fn create_test_deal() -> StorageDeal {
     StorageDeal {
@@ -199,7 +202,7 @@ async fn test_vrf_success_bypasses_grace_period() {
     let storage = Arc::new(MemoryStorage::new());
     let balance_manager = Arc::new(BalanceManager::new(storage));
 
-    let manager =
+    let _manager =
         ProofCycleManager::new_for_testing(config, balance_manager, challenge_manager, vrf_service);
 
     let deal = create_test_deal();

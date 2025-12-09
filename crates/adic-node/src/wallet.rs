@@ -1,25 +1,19 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
 use adic_crypto::Keypair;
-#[cfg(feature = "legacy-padic-wallet")]
-use adic_crypto::PadicCrypto;
 use adic_economics::AccountAddress;
-#[cfg(feature = "legacy-padic-wallet")]
-use adic_types::QpDigits;
 use adic_types::{PublicKey, Signature};
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "legacy-padic-wallet")]
-use sha2::{Digest, Sha256};
-use sodiumoxide::crypto::pwhash;
-use sodiumoxide::crypto::secretbox;
-use std::fs;
-use std::path::{Path, PathBuf};
+use sodiumoxide::crypto::{pwhash, secretbox};
 use tracing::{error, info, warn};
+use zeroize::Zeroize;
 
 use crate::genesis::derive_keypair_from_seed;
-
-#[cfg(feature = "legacy-padic-wallet")]
-const PBKDF2_ITERATIONS: u32 = 100_000;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WalletData {
@@ -67,6 +61,7 @@ impl NodeWallet {
     /// - Operations: ~4 iterations
     /// - Parallelism: 1 thread
     fn derive_encryption_key_v4(password: &str, salt: &pwhash::Salt) -> Result<secretbox::Key> {
+        // Note: secretbox::Key is zeroized on drop by sodiumoxide
         let mut key = secretbox::Key([0; secretbox::KEYBYTES]);
 
         pwhash::derive_key(
@@ -122,31 +117,6 @@ impl NodeWallet {
         // Decrypt and authenticate
         secretbox::open(ciphertext, &nonce, &key)
             .map_err(|_| anyhow::anyhow!("Decryption failed - wrong password or corrupted data"))
-    }
-
-    /// Legacy v3 encryption (INSECURE - only for migration)
-    #[cfg(feature = "legacy-padic-wallet")]
-    fn derive_encryption_key_v3(password: &str, salt: &[u8]) -> QpDigits {
-        use sha2::{Digest, Sha256};
-
-        // Use iterative SHA256 as a simple KDF (not as secure as PBKDF2 but available)
-        let mut hasher = Sha256::new();
-        hasher.update(password.as_bytes());
-        hasher.update(salt);
-
-        let mut key = hasher.finalize().to_vec();
-
-        // Iterate to increase computational cost
-        for _ in 0..PBKDF2_ITERATIONS {
-            let mut hasher = Sha256::new();
-            hasher.update(&key);
-            hasher.update(salt);
-            key = hasher.finalize().to_vec();
-        }
-
-        // Convert derived key to p-adic number for encryption
-        let key_val = u64::from_le_bytes(key[..8].try_into().unwrap_or([0u8; 8]));
-        QpDigits::from_u64(key_val, 3, 32)
     }
 
     /// Load existing wallet or create a new one
@@ -252,21 +222,11 @@ impl NodeWallet {
             );
             error!("   Encryption: {}", wallet_data.encryption_method());
 
-            #[cfg(not(feature = "legacy-padic-wallet"))]
-            {
-                return Err(anyhow::anyhow!(
-                    "Cannot load insecure v{} wallet in production. \
-                     Please migrate to v4 using: adic wallet migrate --help",
-                    wallet_data.version
-                ));
-            }
-
-            #[cfg(feature = "legacy-padic-wallet")]
-            {
-                warn!("⚠️  Loading insecure wallet (legacy-padic-wallet feature enabled)");
-                warn!("   This is ONLY for development/migration purposes");
-                warn!("   Migrate to v4 immediately: adic wallet migrate");
-            }
+            return Err(anyhow::anyhow!(
+                "Cannot load insecure v{} wallet in production. \
+                 Please migrate to v4 using: adic wallet migrate --help",
+                wallet_data.version
+            ));
         }
 
         // Verify node ID matches (if specified)
@@ -298,29 +258,8 @@ impl NodeWallet {
 
                 Self::decrypt_keypair_v4(&encrypted_key, password, &salt, &nonce)?
             }
-            3 => {
-                // v3: P-adic XOR cipher (INSECURE - legacy only)
-                #[cfg(feature = "legacy-padic-wallet")]
-                {
-                    let salt = general_purpose::STANDARD
-                        .decode(&wallet_data.salt)
-                        .context("Failed to decode salt")?;
-
-                    let decryption_key = Self::derive_encryption_key_v3(password, &salt);
-                    let padic_crypto = PadicCrypto::new(3, 32);
-                    padic_crypto
-                        .decrypt(&encrypted_key, &decryption_key)
-                        .context("Failed to decrypt private key - wrong password?")?
-                }
-                #[cfg(not(feature = "legacy-padic-wallet"))]
-                {
-                    return Err(anyhow::anyhow!(
-                        "v3 wallet detected but legacy-padic-wallet feature not enabled"
-                    ));
-                }
-            }
             _ => {
-                // v2 or earlier: unencrypted (INSECURE)
+                // v3 or earlier: unsupported (legacy p-adic crypto removed)
                 return Err(anyhow::anyhow!(
                     "Unsupported wallet version: {}. Please create a new v4 wallet.",
                     wallet_data.version
@@ -328,8 +267,10 @@ impl NodeWallet {
             }
         };
 
-        // Reconstruct keypair
+        // Reconstruct keypair and zeroize decrypted key bytes
         let keypair = Keypair::from_bytes(&key_bytes).context("Failed to reconstruct keypair")?;
+        let mut key_bytes = key_bytes; // Make mutable for zeroization
+        key_bytes.zeroize();
 
         // Verify public key matches
         let public_key = keypair.public_key();
@@ -487,36 +428,18 @@ impl NodeWallet {
 
                 Self::decrypt_keypair_v4(&encrypted_key, password, &salt, &nonce)?
             }
-            3 => {
-                #[cfg(feature = "legacy-padic-wallet")]
-                {
-                    let salt = general_purpose::STANDARD
-                        .decode(&wallet_data.salt)
-                        .context("Failed to decode salt")?;
-
-                    let decryption_key = Self::derive_encryption_key_v3(password, &salt);
-                    let padic_crypto = PadicCrypto::new(3, 32);
-                    padic_crypto
-                        .decrypt(&encrypted_key, &decryption_key)
-                        .context("Failed to decrypt private key - wrong password?")?
-                }
-                #[cfg(not(feature = "legacy-padic-wallet"))]
-                {
-                    return Err(anyhow::anyhow!(
-                        "Cannot import v3 wallet without legacy-padic-wallet feature"
-                    ));
-                }
-            }
             _ => {
                 return Err(anyhow::anyhow!(
-                    "Unsupported wallet version: {}",
+                    "Unsupported wallet version: {}. Please create a new v4 wallet.",
                     wallet_data.version
                 ));
             }
         };
 
-        // Reconstruct keypair
+        // Reconstruct keypair and zeroize decrypted key bytes
         let keypair = Keypair::from_bytes(&key_bytes).context("Failed to reconstruct keypair")?;
+        let mut key_bytes = key_bytes; // Make mutable for zeroization
+        key_bytes.zeroize();
 
         // Verify public key
         let public_key = keypair.public_key();
@@ -568,8 +491,9 @@ pub struct WalletInfo {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use tempfile::TempDir;
+
+    use super::*;
 
     #[test]
     fn test_wallet_creation() {

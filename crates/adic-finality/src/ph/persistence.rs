@@ -1,7 +1,11 @@
-use super::reduction::ReductionResult;
-use super::simplex::{SimplicialComplex, Weight};
 use std::collections::HashMap;
+
 use tracing::{debug, info};
+
+use super::{
+    reduction::ReductionResult,
+    simplex::{SimplicialComplex, Weight},
+};
 
 /// A point in a persistence diagram
 #[derive(Debug, Clone, PartialEq)]
@@ -55,7 +59,7 @@ impl PersistenceInterval {
 }
 
 /// Persistence diagram for a single dimension
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PersistenceDiagram {
     /// Dimension of this diagram
     pub dimension: usize,
@@ -150,8 +154,12 @@ impl PersistenceData {
 
         // Process paired simplices (finite intervals)
         for (&death_col, &birth_row) in &result.pairs {
-            let death_simplex = complex.get_simplex(death_col).unwrap();
-            let birth_simplex = complex.get_simplex(birth_row).unwrap();
+            let death_simplex = complex
+                .get_simplex(death_col)
+                .expect("death column references valid simplex");
+            let birth_simplex = complex
+                .get_simplex(birth_row)
+                .expect("birth row references valid simplex");
 
             // The dimension of the homology class is birth_simplex.dimension
             // (the feature that was born)
@@ -169,7 +177,9 @@ impl PersistenceData {
 
         // Process unpaired simplices (infinite intervals)
         for &col in &result.unpaired {
-            let simplex = complex.get_simplex(col).unwrap();
+            let simplex = complex
+                .get_simplex(col)
+                .expect("unpaired column references valid simplex");
             let dimension = simplex.dimension;
             max_dimension = max_dimension.max(dimension);
 
@@ -239,7 +249,7 @@ impl PersistenceData {
                 .intervals
                 .iter()
                 .filter(|i| !i.is_infinite())
-                .all(|i| i.death.unwrap() <= time);
+                .all(|i| i.death.expect("finite interval has death time") <= time);
 
             // Check that all infinite intervals were born before this time
             let infinite_stable = diagram
@@ -263,9 +273,9 @@ impl PersistenceData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ph::matrix::BoundaryMatrix;
-    use crate::ph::reduction::reduce_boundary_matrix;
-    use crate::ph::simplex::SimplicialComplex;
+    use crate::ph::{
+        matrix::BoundaryMatrix, reduction::reduce_boundary_matrix, simplex::SimplicialComplex,
+    };
 
     #[test]
     fn test_interval_creation() {

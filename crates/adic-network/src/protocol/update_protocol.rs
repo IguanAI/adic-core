@@ -1,16 +1,24 @@
-use super::binary_store::{BinaryMetadata, BinaryStore};
-use super::swarm_tracker::SwarmSpeedTracker;
-use crate::protocol::update::{BinaryChunkData, UpdateMessage, VersionInfo};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
 use anyhow::{anyhow, Result};
 use libp2p::PeerId;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, RwLock, Semaphore};
-use tokio::time;
+use tokio::{
+    sync::{mpsc, RwLock, Semaphore},
+    time,
+};
 use tracing::{debug, info, warn};
+
+use super::{
+    binary_store::{BinaryMetadata, BinaryStore},
+    swarm_tracker::SwarmSpeedTracker,
+};
+use crate::protocol::update::{BinaryChunkData, UpdateMessage, VersionInfo};
 
 /// Type alias for version-indexed chunk storage
 type VersionChunks = HashMap<String, HashMap<u32, Vec<u8>>>;

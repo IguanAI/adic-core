@@ -1,3 +1,5 @@
+use std::{collections::HashMap, sync::Arc};
+
 use adic_consensus::{ConsensusEngine, MessageValidator, ReputationTracker};
 use adic_crypto::Keypair;
 use adic_economics::{AdicAmount, TokenomicsEngine};
@@ -10,8 +12,6 @@ use adic_types::{
     AdicFeatures, AdicMessage, AdicMeta, AdicParams, AxisPhi, MessageId, PublicKey, QpDigits,
 };
 use chrono::Utc;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tempfile::tempdir;
 
 // Helper for tests that don't care about signature validity
@@ -82,7 +82,10 @@ async fn test_complete_message_lifecycle() {
     );
 
     let params = AdicParams::default();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let _mrw = Arc::new(MrwEngine::new(params.clone()));
     let finality_config = FinalityConfig {
         k: params.k as usize,
@@ -312,7 +315,10 @@ async fn test_full_finalization_flow() {
         epsilon: 0.1,
         checkpoint_interval: 100,
     };
-    let consensus_engine = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus_engine = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality =
         Arc::new(FinalityEngine::new(finality_config, consensus_engine, storage.clone()).await);
 

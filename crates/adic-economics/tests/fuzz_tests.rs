@@ -1,8 +1,13 @@
+use std::{
+    collections::HashSet,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+};
+
 use adic_economics::{storage::MemoryStorage, AccountAddress, AdicAmount, EconomicsEngine};
 use proptest::prelude::*;
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 
 // Custom strategies for generating test data
 prop_compose! {

@@ -1,6 +1,7 @@
-use super::compression::{compress, decompress, CompressionLevel};
 use adic_types::{AdicError, AdicMessage, MessageId, Result};
 use serde::{Deserialize, Serialize};
+
+use super::compression::{compress, decompress, CompressionLevel};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EncodedMessage {
@@ -108,9 +109,10 @@ impl Default for MessageCodec {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, PublicKey};
     use chrono::Utc;
+
+    use super::*;
 
     #[test]
     fn test_message_codec_new() {

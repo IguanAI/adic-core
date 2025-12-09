@@ -7,9 +7,10 @@
 //! - Viewing proposal details
 //! - Displaying governance parameters
 
+use std::path::PathBuf;
+
 use adic_types::{Ballot, ProposalClass};
 use anyhow::{anyhow, Result};
-use std::path::PathBuf;
 use tracing::info;
 
 /// Handle propose command
@@ -330,9 +331,9 @@ pub async fn handle_parameters(_network: String, config_path: Option<PathBuf>) -
 
 /// Load node from config
 async fn load_node(config_path: Option<PathBuf>) -> Result<std::sync::Arc<crate::node::AdicNode>> {
-    use crate::config::NodeConfig;
-    use crate::node::AdicNode;
     use std::sync::Arc;
+
+    use crate::{config::NodeConfig, node::AdicNode};
 
     // Load configuration
     let config_file = config_path.unwrap_or_else(|| PathBuf::from("config.toml"));

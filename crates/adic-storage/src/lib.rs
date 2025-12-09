@@ -13,8 +13,7 @@ pub mod key_prefix;
 pub use backend::{StorageBackend, StorageError};
 pub use index::{MessageIndex, TipManager};
 pub use memory::MemoryBackend;
-pub use snapshot::{Snapshot, SnapshotManager};
-pub use store::{StorageConfig, StorageEngine};
-
 #[cfg(feature = "rocksdb")]
 pub use rocks::RocksBackend;
+pub use snapshot::{Snapshot, SnapshotManager};
+pub use store::{StorageConfig, StorageEngine};

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+
 use tracing::{debug, info};
 
 /// A simplex index in the complex
@@ -161,7 +162,7 @@ impl SimplicialComplex {
             .iter()
             .map(|s| s.weight)
             .filter(|w| *w > 0.0)
-            .max_by(|a, b| a.partial_cmp(b).unwrap())
+            .max_by(|a, b| a.total_cmp(b))
             .unwrap_or(0.0);
 
         let min_new_nonzero_weight = new_complex
@@ -169,7 +170,7 @@ impl SimplicialComplex {
             .iter()
             .map(|s| s.weight)
             .filter(|w| *w > 0.0)
-            .min_by(|a, b| a.partial_cmp(b).unwrap())
+            .min_by(|a, b| a.total_cmp(b))
             .unwrap_or(f64::INFINITY);
 
         if min_new_nonzero_weight < max_existing_weight {
@@ -218,8 +219,7 @@ impl SimplicialComplex {
         // Sort by weight first, then by dimension
         self.simplices.sort_by(|a, b| {
             a.weight
-                .partial_cmp(&b.weight)
-                .unwrap()
+                .total_cmp(&b.weight)
                 .then(a.dimension.cmp(&b.dimension))
         });
 

@@ -1,23 +1,156 @@
-use super::adic_complex::AdicComplexBuilder;
-use super::bottleneck::bottleneck_distance;
-use super::matrix::BoundaryMatrix;
-use super::persistence::PersistenceData;
-use super::reduction::reduce_boundary_matrix;
-use super::streaming::StreamingPersistence;
-use adic_types::{AdicMessage, MessageId};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    time::Instant,
+};
+
+use adic_types::{AdicMessage, MessageId, PublicKey};
 use serde::{Deserialize, Serialize};
-use std::time::Instant;
 use tracing::{debug, info, warn};
 
+use super::{
+    adic_complex::{AdicComplexBuilder, SimplexWeightParams},
+    bottleneck::bottleneck_distance,
+    matrix::BoundaryMatrix,
+    persistence::{PersistenceData, PersistenceDiagram},
+    reduction::reduce_boundary_matrix,
+    streaming::StreamingPersistence,
+};
+
+/// Tracks F2 finality progress for a single candidate message
+///
+/// Per Yellow Paper Definition 5.1 (F2):
+/// - Each candidate's future cone (transitive approvers) must satisfy:
+///   1. H_d stabilizes over Δ consecutive rounds
+///   2. Bottleneck distance on H_{d-1} falls below ε
+///
+/// This struct maintains the per-candidate state needed for that check.
+#[derive(Debug, Clone)]
+pub struct CandidateFinalityState {
+    /// The candidate message being tracked for finality
+    pub candidate_id: MessageId,
+    /// Round when this candidate was first seen
+    pub first_seen_round: u64,
+    /// H_d persistence diagrams for the last delta_rounds (most recent last)
+    pub h_d_history: VecDeque<PersistenceDiagram>,
+    /// H_{d-1} persistence diagrams for the last delta_rounds (most recent last)
+    pub h_d_minus_1_history: VecDeque<PersistenceDiagram>,
+    /// Cached future cone (messages that transitively reference this candidate)
+    /// Updated incrementally as new messages arrive
+    pub cached_future_cone: Option<HashSet<MessageId>>,
+    /// Number of consecutive rounds with stable H_d
+    pub consecutive_stable_rounds: usize,
+    /// Last computed H_{d-1} bottleneck distance
+    pub last_bottleneck_distance: Option<f64>,
+}
+
+impl CandidateFinalityState {
+    /// Create a new finality state for a candidate
+    pub fn new(candidate_id: MessageId, first_seen_round: u64) -> Self {
+        Self {
+            candidate_id,
+            first_seen_round,
+            h_d_history: VecDeque::new(),
+            h_d_minus_1_history: VecDeque::new(),
+            cached_future_cone: None,
+            consecutive_stable_rounds: 0,
+            last_bottleneck_distance: None,
+        }
+    }
+
+    /// Record a new round's persistence data
+    ///
+    /// Maintains a sliding window of the last `delta_rounds` diagrams
+    pub fn record_round(
+        &mut self,
+        h_d: PersistenceDiagram,
+        h_d_minus_1: PersistenceDiagram,
+        delta_rounds: usize,
+    ) {
+        // Add new diagrams
+        self.h_d_history.push_back(h_d);
+        self.h_d_minus_1_history.push_back(h_d_minus_1);
+
+        // Trim to window size
+        while self.h_d_history.len() > delta_rounds {
+            self.h_d_history.pop_front();
+        }
+        while self.h_d_minus_1_history.len() > delta_rounds {
+            self.h_d_minus_1_history.pop_front();
+        }
+    }
+
+    /// Check if H_d has stabilized over the window
+    ///
+    /// H_d is stable if all diagrams in the window have the same Betti number
+    /// and the bottleneck distance between consecutive diagrams is < ε
+    pub fn check_h_d_stabilization(&self, epsilon: f64) -> bool {
+        if self.h_d_history.len() < 2 {
+            return false;
+        }
+
+        // Check consecutive bottleneck distances
+        let diagrams: Vec<_> = self.h_d_history.iter().collect();
+        for window in diagrams.windows(2) {
+            let dist = bottleneck_distance(window[0], window[1]);
+            if dist >= epsilon {
+                return false;
+            }
+        }
+
+        // Check Betti numbers are consistent
+        let bettis: Vec<_> = self.h_d_history.iter().map(|d| d.betti_number()).collect();
+        let first_betti = bettis[0];
+        bettis.iter().all(|&b| b == first_betti)
+    }
+
+    /// Check if H_{d-1} bottleneck condition is met
+    ///
+    /// Returns Some(distance) if we have enough history, None otherwise
+    pub fn check_h_d_minus_1_bottleneck(&self) -> Option<f64> {
+        if self.h_d_minus_1_history.len() < 2 {
+            return None;
+        }
+
+        // Compute bottleneck between most recent consecutive diagrams
+        let len = self.h_d_minus_1_history.len();
+        let prev = &self.h_d_minus_1_history[len - 2];
+        let curr = &self.h_d_minus_1_history[len - 1];
+
+        Some(bottleneck_distance(prev, curr))
+    }
+
+    /// Get the number of messages in the cached future cone
+    pub fn future_cone_size(&self) -> usize {
+        self.cached_future_cone
+            .as_ref()
+            .map(|c| c.len())
+            .unwrap_or(0)
+    }
+}
+
 /// Configuration for F2 finality checking
+///
+/// Per ADIC Yellow Paper Definition 5.1 (F2):
+/// "(F2) In the induced weighted simplicial complex, Hd stabilizes over a window of Δ
+/// rounds **in the future cone** and the bottleneck distance on Hd−1 falls below ε."
+///
+/// The default configuration now uses spec-compliant per-candidate future cone semantics:
+/// 1. For each candidate message x, compute the future cone (transitive approvers)
+/// 2. Build the simplicial complex from approval hyperedges in the future cone (Yellow Paper §5)
+/// 3. Check Hd stabilization and Hd-1 bottleneck within that cone
+/// 4. Mark x as final only if its future cone satisfies the criteria
 #[derive(Debug, Clone)]
 pub struct F2Config {
     /// Dimension d for H_d and H_{d-1} computation
     pub dimension: usize,
     /// Radius (window size Δ) for p-adic ball membership
     pub radius: usize,
-    /// Axis to use for ball computation
-    pub axis: u32,
+    /// Axes to use for ball computation (multi-axis support per paper)
+    /// The paper specifies checking across all d axes, not just one
+    pub axes: Vec<u32>,
+    /// Per-axis ball radii (rho) from AdicParams
+    /// Used for multi-axis ball membership checking
+    pub rho: Vec<u32>,
     /// Bottleneck distance threshold ε for H_{d-1} stabilization
     pub epsilon: f64,
     /// Timeout for computation (milliseconds)
@@ -29,6 +162,18 @@ pub struct F2Config {
     pub max_betti_d: usize,
     /// Minimum persistence threshold for noise filtering (governable parameter)
     pub min_persistence: f64,
+    /// Number of consecutive rounds Δ that Hd must stabilize (per paper Section 5)
+    pub delta_rounds: usize,
+    /// Whether to use future-cone semantics (true = spec compliant, false = legacy)
+    /// When true, PH is computed per-candidate on its future cone
+    /// When false, PH is computed on the entire pending window (current behavior)
+    pub use_future_cone: bool,
+    /// Reputation exponent α for weight formula: weight = R(m)^α * (1 + age)^(-β)
+    /// Per Yellow Paper §5.1, controls how strongly reputation influences simplex weights
+    pub alpha: f64,
+    /// Age decay exponent β for weight formula: weight = R(m)^α * (1 + age)^(-β)
+    /// Per Yellow Paper §5.1, controls how quickly age reduces simplex weights
+    pub beta: f64,
 }
 
 impl Default for F2Config {
@@ -36,13 +181,31 @@ impl Default for F2Config {
         Self {
             dimension: 3,          // d = 3 as per paper
             radius: 5,             // Δ = 5 as per paper
-            axis: 0,               // Use axis 0
+            axes: vec![0, 1, 2],   // Multi-axis: check all 3 axes per paper
+            rho: vec![2, 2, 1],    // Default rho per axis (matches AdicParams default)
             epsilon: 0.1,          // ε = 0.1 as per paper
             timeout_ms: 2000,      // 2 second timeout
             use_streaming: false,  // Batch mode by default (backward compatible)
             max_betti_d: 2,        // Default from existing heuristic
             min_persistence: 0.01, // Default from existing heuristic (noise filtering)
+            delta_rounds: 5,       // Δ = 5 rounds for stabilization per paper
+            use_future_cone: true, // Spec-compliant: per-candidate future cone (Yellow Paper §5.1)
+            alpha: 1.0,            // Default α = 1.0 per Yellow Paper §5.1
+            beta: 1.0,             // Default β = 1.0 per Yellow Paper §5.1
         }
+    }
+}
+
+impl F2Config {
+    /// Create config with future-cone semantics enabled (spec compliant)
+    /// Note: This is now the default behavior as of Batch 4 fixes.
+    pub fn spec_compliant() -> Self {
+        Self::default() // Default is now spec-compliant
+    }
+
+    /// Get the primary axis (for backward compatibility)
+    pub fn axis(&self) -> u32 {
+        self.axes.first().copied().unwrap_or(0)
     }
 }
 
@@ -101,7 +264,8 @@ impl Clone for F2FinalityChecker {
             Some(StreamingPersistence::new(
                 self.config.dimension,
                 self.config.radius,
-                self.config.axis as usize,
+                self.config.axes.clone(),
+                self.config.rho.clone(),
             ))
         } else {
             None
@@ -123,7 +287,8 @@ impl F2FinalityChecker {
             Some(StreamingPersistence::new(
                 config.dimension,
                 config.radius,
-                config.axis as usize,
+                config.axes.clone(),
+                config.rho.clone(),
             ))
         } else {
             None
@@ -264,11 +429,12 @@ impl F2FinalityChecker {
             };
         }
 
-        // Build complex from messages
+        // Build complex from messages using multi-axis ball membership per Yellow Paper
         let mut builder = AdicComplexBuilder::new();
-        let complex = builder.build_from_messages(
+        let complex = builder.build_from_messages_multi_axis(
             messages,
-            self.config.axis,
+            &self.config.axes,
+            &self.config.rho,
             self.config.radius,
             self.config.dimension,
         );
@@ -438,6 +604,152 @@ impl F2FinalityChecker {
     pub fn reset(&mut self) {
         self.previous_h_d_minus_1 = None;
     }
+
+    /// Check F2 finality for a single candidate using its future cone
+    ///
+    /// Per Yellow Paper Definition 5.1 (F2):
+    /// - Build simplicial complex from approval hyperedges in candidate's future cone
+    /// - Check H_d stabilization over Δ rounds
+    /// - Check H_{d-1} bottleneck distance < ε
+    ///
+    /// This is the spec-compliant per-candidate finality check using approval structure.
+    pub fn check_candidate_finality(
+        &mut self,
+        candidate: &AdicMessage,
+        candidate_state: &mut CandidateFinalityState,
+        future_cone_messages: &[AdicMessage],
+        reputations: &HashMap<PublicKey, f64>,
+        current_round: u64,
+    ) -> F2Result {
+        let start = Instant::now();
+
+        if future_cone_messages.is_empty() {
+            return F2Result::Pending {
+                reason: "Future cone is empty".to_string(),
+                h_d_stable: false,
+                h_d_minus_1_distance: None,
+            };
+        }
+
+        info!(
+            candidate = %candidate_state.candidate_id,
+            future_cone_size = future_cone_messages.len(),
+            round = current_round,
+            "🔬 Checking F2 finality for candidate via approval hyperedges (Yellow Paper §5)"
+        );
+
+        // Build simplicial complex from approval hyperedges (Yellow Paper §5)
+        // This replaces the old ball-proximity method with DAG-based approval structure
+        // Per Yellow Paper §5.1: weight = R(m)^α * (1 + age)^(-β)
+        let weight_params = SimplexWeightParams {
+            alpha: self.config.alpha, // From F2Config (governable via AdicParams)
+            beta: self.config.beta,   // From F2Config (governable via AdicParams)
+        };
+
+        let mut builder = AdicComplexBuilder::new();
+        let complex = builder.build_from_approval_structure(
+            candidate,
+            future_cone_messages,
+            reputations,
+            &weight_params,
+            self.config.dimension,
+        );
+
+        if complex.num_simplices() == 0 {
+            return F2Result::Pending {
+                reason: "No simplices formed from future cone".to_string(),
+                h_d_stable: false,
+                h_d_minus_1_distance: None,
+            };
+        }
+
+        // Check timeout
+        if start.elapsed().as_millis() > self.config.timeout_ms as u128 {
+            return F2Result::Timeout {
+                elapsed_ms: start.elapsed().as_millis() as u64,
+                partial_bottleneck: None,
+            };
+        }
+
+        // Compute persistent homology
+        let matrix = BoundaryMatrix::from_complex(&complex);
+        let reduction_result = reduce_boundary_matrix(matrix);
+        let persistence = PersistenceData::from_reduction(&reduction_result, &complex);
+
+        // Get H_d and H_{d-1} diagrams
+        let h_d = persistence
+            .get_diagram(self.config.dimension)
+            .cloned()
+            .unwrap_or_default();
+        let h_d_minus_1 = persistence
+            .get_diagram(self.config.dimension - 1)
+            .cloned()
+            .unwrap_or_default();
+
+        // Record this round's diagrams
+        candidate_state.record_round(h_d, h_d_minus_1, self.config.delta_rounds);
+
+        // Check H_d stabilization over the window
+        let h_d_stable = candidate_state.check_h_d_stabilization(self.config.epsilon);
+
+        // Update consecutive stable rounds
+        if h_d_stable {
+            candidate_state.consecutive_stable_rounds += 1;
+        } else {
+            candidate_state.consecutive_stable_rounds = 0;
+        }
+
+        // Check H_{d-1} bottleneck condition
+        let bottleneck_dist = candidate_state.check_h_d_minus_1_bottleneck();
+        candidate_state.last_bottleneck_distance = bottleneck_dist;
+
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+
+        // Check if both conditions are met
+        if h_d_stable && candidate_state.consecutive_stable_rounds >= self.config.delta_rounds {
+            if let Some(dist) = bottleneck_dist {
+                if dist < self.config.epsilon {
+                    // F2 finality achieved for this candidate!
+                    let confidence = (self.config.epsilon - dist) / self.config.epsilon;
+
+                    info!(
+                        candidate = %candidate_state.candidate_id,
+                        stable_rounds = candidate_state.consecutive_stable_rounds,
+                        bottleneck_distance = format!("{:.6}", dist),
+                        epsilon = self.config.epsilon,
+                        "✅ F2 FINALITY ACHIEVED for candidate"
+                    );
+
+                    return F2Result::Final {
+                        h_d_stable: true,
+                        h_d_minus_1_bottleneck: dist,
+                        confidence: confidence.clamp(0.0, 1.0),
+                        finalized_messages: vec![candidate_state.candidate_id],
+                        elapsed_ms,
+                    };
+                }
+            }
+        }
+
+        // Not yet final
+        F2Result::Pending {
+            reason: if !h_d_stable {
+                "H_d not yet stable over window".to_string()
+            } else if candidate_state.consecutive_stable_rounds < self.config.delta_rounds {
+                format!(
+                    "Need {} consecutive stable rounds, have {}",
+                    self.config.delta_rounds, candidate_state.consecutive_stable_rounds
+                )
+            } else {
+                format!(
+                    "H_{{d-1}} bottleneck {:?} not below ε {}",
+                    bottleneck_dist, self.config.epsilon
+                )
+            },
+            h_d_stable,
+            h_d_minus_1_distance: bottleneck_dist,
+        }
+    }
 }
 
 /// Standalone implementation of H_d stability check (to avoid borrow issues)
@@ -477,12 +789,84 @@ fn check_h_d_stability_impl(
     }
 }
 
+/// Compute the future cone of a candidate message
+///
+/// The future cone contains all messages that transitively reference the candidate.
+/// This is used for per-candidate F2 finality checking per Yellow Paper Definition 5.1.
+///
+/// # Arguments
+/// * `candidate` - The candidate message ID
+/// * `get_children` - Async function to get children (referencing messages) of a message
+///
+/// # Returns
+/// A set of MessageIds in the future cone (including the candidate itself)
+pub async fn compute_future_cone<F, Fut>(
+    candidate: MessageId,
+    get_children: F,
+) -> HashSet<MessageId>
+where
+    F: Fn(MessageId) -> Fut,
+    Fut: std::future::Future<Output = Vec<MessageId>>,
+{
+    let mut cone = HashSet::new();
+    let mut queue = VecDeque::new();
+
+    queue.push_back(candidate);
+    cone.insert(candidate);
+
+    while let Some(current) = queue.pop_front() {
+        let children = get_children(current).await;
+        for child in children {
+            if cone.insert(child) {
+                queue.push_back(child);
+            }
+        }
+    }
+
+    cone
+}
+
+/// Incrementally update an existing future cone with new messages
+///
+/// This is more efficient than recomputing from scratch when the DAG grows.
+///
+/// # Arguments
+/// * `existing_cone` - The existing future cone to update
+/// * `get_children` - Async function to get children of a message
+///
+/// # Returns
+/// The number of new messages added to the cone
+pub async fn update_future_cone<F, Fut>(
+    existing_cone: &mut HashSet<MessageId>,
+    get_children: F,
+) -> usize
+where
+    F: Fn(MessageId) -> Fut,
+    Fut: std::future::Future<Output = Vec<MessageId>>,
+{
+    let mut added = 0;
+    let mut queue: VecDeque<MessageId> = existing_cone.iter().copied().collect();
+
+    while let Some(current) = queue.pop_front() {
+        let children = get_children(current).await;
+        for child in children {
+            if existing_cone.insert(child) {
+                queue.push_back(child);
+                added += 1;
+            }
+        }
+    }
+
+    added
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_crypto::Keypair;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, QpDigits, DEFAULT_P, DEFAULT_PRECISION};
     use chrono::Utc;
+
+    use super::*;
 
     fn create_test_message(value: u64, keypair: &Keypair) -> AdicMessage {
         let features = AdicFeatures::new(vec![AxisPhi::new(
@@ -568,12 +952,17 @@ mod tests {
         let config = F2Config {
             dimension: 2, // Lower dimension for easier testing
             radius: 3,
-            axis: 0,
+            axes: vec![0],
+            rho: vec![2],
             epsilon: 0.5,
             timeout_ms: 5000,
             use_streaming: false,
             max_betti_d: 2,
             min_persistence: 0.01,
+            delta_rounds: 5,
+            use_future_cone: false,
+            alpha: 1.0,
+            beta: 1.0,
         };
         let mut checker = F2FinalityChecker::new(config);
         let keypair = Keypair::generate();
@@ -629,12 +1018,17 @@ mod tests {
         let config = F2Config {
             dimension: 3,
             radius: 5,
-            axis: 0,
+            axes: vec![0],
+            rho: vec![2],
             epsilon: 0.1,
             timeout_ms: 1, // Very short timeout
             use_streaming: false,
             max_betti_d: 2,
             min_persistence: 0.01,
+            delta_rounds: 5,
+            use_future_cone: false,
+            alpha: 1.0,
+            beta: 1.0,
         };
         let mut checker = F2FinalityChecker::new(config);
         let keypair = Keypair::generate();
@@ -690,12 +1084,17 @@ mod tests {
             let config = F2Config {
                 dimension: 2,
                 radius: 3,
-                axis,
+                axes: vec![axis],
+                rho: vec![2],
                 epsilon: 0.5,
                 timeout_ms: 5000,
                 use_streaming: false,
                 max_betti_d: 2,
                 min_persistence: 0.01,
+                delta_rounds: 5,
+                use_future_cone: false,
+                alpha: 1.0,
+                beta: 1.0,
             };
             let mut checker = F2FinalityChecker::new(config);
 
@@ -719,12 +1118,17 @@ mod tests {
         let strict_config = F2Config {
             dimension: 2,
             radius: 3,
-            axis: 0,
+            axes: vec![0],
+            rho: vec![2],
             epsilon: 0.001,
             timeout_ms: 5000,
             use_streaming: false,
             max_betti_d: 2,
             min_persistence: 0.01,
+            delta_rounds: 5,
+            use_future_cone: false,
+            alpha: 1.0,
+            beta: 1.0,
         };
         let mut strict_checker = F2FinalityChecker::new(strict_config);
 
@@ -732,12 +1136,17 @@ mod tests {
         let lenient_config = F2Config {
             dimension: 2,
             radius: 3,
-            axis: 0,
+            axes: vec![0],
+            rho: vec![2],
             epsilon: 10.0,
             timeout_ms: 5000,
             use_streaming: false,
             max_betti_d: 2,
             min_persistence: 0.01,
+            delta_rounds: 5,
+            use_future_cone: false,
+            alpha: 1.0,
+            beta: 1.0,
         };
         let mut lenient_checker = F2FinalityChecker::new(lenient_config);
 
@@ -767,12 +1176,17 @@ mod tests {
         let config = F2Config {
             dimension: 2,
             radius: 4,
-            axis: 0,
+            axes: vec![0],
+            rho: vec![2],
             epsilon: 0.5,
             timeout_ms: 10000,
             use_streaming: false,
             max_betti_d: 2,
             min_persistence: 0.01,
+            delta_rounds: 5,
+            use_future_cone: false,
+            alpha: 1.0,
+            beta: 1.0,
         };
         let mut checker = F2FinalityChecker::new(config);
         let keypair = Keypair::generate();
@@ -800,12 +1214,17 @@ mod tests {
         let config = F2Config {
             dimension: 2,
             radius: 3,
-            axis: 0,
+            axes: vec![0],
+            rho: vec![2],
             epsilon: 0.5,
             timeout_ms: 5000,
             use_streaming: false,
             max_betti_d: 2,
             min_persistence: 0.01,
+            delta_rounds: 5,
+            use_future_cone: false,
+            alpha: 1.0,
+            beta: 1.0,
         };
         let keypair = Keypair::generate();
 

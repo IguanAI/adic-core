@@ -39,9 +39,10 @@
 //! let hash = canonical_hash(&msg)?;
 //! ```
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -150,8 +151,9 @@ pub fn parse_and_verify_hash(json: &str, expected_hash: &[u8; 32]) -> Result<Val
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use serde::Serialize;
+
+    use super::*;
 
     #[derive(Serialize)]
     struct TestMessage {

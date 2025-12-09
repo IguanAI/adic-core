@@ -1,3 +1,5 @@
+use std::{env, sync::Arc, time::Duration};
+
 use adic_consensus::ConsensusEngine;
 use adic_crypto::Keypair as AdicKeypair;
 use adic_finality::{FinalityConfig, FinalityEngine};
@@ -9,11 +11,10 @@ use adic_types::{
 };
 use chrono::Utc;
 use libp2p::identity::Keypair;
-use std::env;
-use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::RwLock;
-use tokio::time::{sleep, timeout};
+use tokio::{
+    sync::RwLock,
+    time::{sleep, timeout},
+};
 use tracing::{debug, info, warn};
 
 /// A test node with all required components
@@ -56,7 +57,10 @@ impl TestNode {
             r_sum_min: 0.0, // no reputation sum threshold
             ..Default::default()
         };
-        let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+        let consensus = Arc::new(ConsensusEngine::new_standalone(
+            params.clone(),
+            storage.clone(),
+        ));
 
         // Create finality engine
         let finality = Arc::new(

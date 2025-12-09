@@ -1,7 +1,7 @@
+use std::{collections::HashMap, sync::Arc};
+
 use adic_types::PublicKey;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 
 /// Network metadata for a node

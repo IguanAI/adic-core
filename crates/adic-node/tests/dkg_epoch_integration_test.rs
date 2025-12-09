@@ -7,19 +7,23 @@
 //! 4. DKG ceremony completes successfully
 //! 5. BLS coordinator is updated with threshold keys
 
+use std::sync::Arc;
+
 use adic_consensus::ReputationTracker;
 use adic_crypto::{Keypair, ThresholdConfig};
-use adic_network::protocol::dkg::{DKGConfig, DKGMessage, DKGProtocol};
-use adic_network::protocol::gossip::{GossipConfig, GossipProtocol};
+use adic_network::protocol::{
+    dkg::{DKGConfig, DKGMessage, DKGProtocol},
+    gossip::{GossipConfig, GossipProtocol},
+};
 use adic_pouw::{
     BLSCoordinator, BLSCoordinatorConfig, DKGManager, DKGOrchestrator, DKGOrchestratorConfig,
 };
 use adic_types::PublicKey;
 use libp2p::PeerId;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 
 /// Simulated node for epoch-based DKG testing
+#[allow(dead_code)] // Fields stored for ownership, used during construction
 struct TestNode {
     node_id: usize,
     public_key: PublicKey,
@@ -97,6 +101,7 @@ impl TestNode {
     }
 
     /// Register peer mappings for committee members
+    #[allow(dead_code)]
     async fn register_peers(&self, nodes: &[TestNode]) {
         for node in nodes {
             self.dkg_orchestrator
@@ -213,8 +218,8 @@ impl TestNetwork {
         for node_lock in &nodes {
             let node = node_lock.read().await;
 
-            // Create a temporary vector for registration
-            let temp_nodes: Vec<TestNode> = Vec::new();
+            // Create a temporary vector for registration (unused but kept for clarity)
+            let _temp_nodes: Vec<TestNode> = Vec::new();
             for other in &node_refs {
                 // Can't directly clone TestNode, so we'll register manually
                 node.dkg_orchestrator

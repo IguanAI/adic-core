@@ -1,6 +1,8 @@
-use crate::{QuorumError, QuorumMember, Result};
 use std::collections::HashMap;
+
 use tracing::debug;
+
+use crate::{QuorumError, QuorumMember, Result};
 
 /// Diversity cap configuration
 #[derive(Debug, Clone)]
@@ -122,8 +124,9 @@ pub fn check_diversity_caps(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::PublicKey;
+
+    use super::*;
 
     fn make_member(asn: u32, region: &str, score: u8) -> QuorumMember {
         QuorumMember {

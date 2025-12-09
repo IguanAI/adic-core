@@ -1,24 +1,35 @@
 pub mod admissibility;
+pub mod conflict_detector;
 pub mod deposit;
 pub mod energy_descent;
+pub mod per_axis_clock;
 pub mod reputation;
 pub mod validation;
 
 #[cfg(test)]
 mod c1_security_test;
 
+use std::sync::Arc;
+
+use adic_economics::storage::MemoryStorage;
+// Re-export economics types for deposit enforcement (Yellow Paper §6.1)
+pub use adic_economics::{AccountAddress, AdicAmount, BalanceManager};
+use adic_storage::StorageEngine;
+use adic_types::{AdicMessage, AdicParams, Result};
 pub use admissibility::{AdmissibilityChecker, AdmissibilityResult};
+pub use conflict_detector::{
+    ConflictDetector, ConflictDetectorStats, ConflictType, PendingTransfer,
+};
 pub use deposit::{
     Deposit, DepositManager, DepositState, DepositStats, DepositStatus, DEFAULT_DEPOSIT_AMOUNT,
 };
 pub use energy_descent::{ConflictEnergy, EnergyDescentTracker, EnergyMetrics};
-pub use reputation::{ReputationChangeEvent, ReputationScore, ReputationTracker};
-pub use validation::{MessageValidator, ValidationResult};
-
-use adic_storage::StorageEngine;
-use adic_types::{AdicMessage, AdicParams, Result};
-use std::sync::Arc;
+pub use per_axis_clock::{AxisClock, PerAxisClockStats, PerAxisClockTracker};
+pub use reputation::{
+    calculate_eta_from_params, ReputationChangeEvent, ReputationScore, ReputationTracker,
+};
 use tokio::sync::RwLock;
+pub use validation::{MessageValidator, ValidationResult};
 
 pub struct ConsensusEngine {
     params: Arc<RwLock<AdicParams>>,
@@ -27,25 +38,114 @@ pub struct ConsensusEngine {
     pub reputation: ReputationTracker,
     pub validator: MessageValidator,
     pub energy_tracker: EnergyDescentTracker,
+    pub per_axis_clock: PerAxisClockTracker,
+    /// Conflict detector for proactive conflict identification
+    /// Per Yellow Paper Section 4.2: detects conflicts BEFORE message creation
+    pub conflict_detector: ConflictDetector,
     storage: Arc<StorageEngine>,
+    /// Balance manager for enforcing deposit requirements (Yellow Paper §6.1)
+    /// Deposits are locked against actual balances, not just tracked in-memory
+    balance_manager: Arc<BalanceManager>,
 }
 
 impl ConsensusEngine {
-    pub fn new(params: AdicParams, storage: Arc<StorageEngine>) -> Self {
+    /// Create a ConsensusEngine with a shared BalanceManager (Yellow Paper §6.1)
+    /// The BalanceManager should be created by the node and shared with EconomicsEngine
+    pub fn new(
+        params: AdicParams,
+        storage: Arc<StorageEngine>,
+        balance_manager: Arc<BalanceManager>,
+    ) -> Self {
         let shared_params = Arc::new(RwLock::new(params.clone()));
+
         Self {
             admissibility: AdmissibilityChecker::new(params.clone()),
-            deposits: DepositManager::new(params.deposit),
+            // Use with_balance_manager to enforce actual balance checks (Yellow Paper §6.1)
+            deposits: DepositManager::with_balance_manager(
+                AdicAmount::from_adic(params.deposit),
+                balance_manager.clone(),
+            ),
             reputation: ReputationTracker::new(params.gamma),
             validator: MessageValidator::new(),
             energy_tracker: EnergyDescentTracker::new(params.lambda, params.mu),
+            per_axis_clock: PerAxisClockTracker::new(),
+            conflict_detector: ConflictDetector::new(),
             params: shared_params,
             storage,
+            balance_manager,
         }
     }
 
+    /// Create a ConsensusEngine with internal BalanceManager
+    /// Use this for testing or standalone operation (single-engine scenarios)
+    /// For production node use, prefer `new()` with a shared BalanceManager
+    pub fn new_standalone(params: AdicParams, storage: Arc<StorageEngine>) -> Self {
+        let balance_storage: Arc<dyn adic_economics::storage::EconomicsStorage> =
+            Arc::new(MemoryStorage::new());
+        let balance_manager = Arc::new(BalanceManager::new(balance_storage));
+        Self::new(params, storage, balance_manager)
+    }
+
+    /// Get the balance manager for genesis seeding and external access
+    /// Per Yellow Paper §6.1: deposits require actual balances
+    pub fn balance_manager(&self) -> &Arc<BalanceManager> {
+        &self.balance_manager
+    }
+
+    /// Seed genesis balances for bootstrap nodes (Yellow Paper §14)
+    /// Must be called before any message submission to provide initial funds
+    pub async fn seed_genesis_balances(
+        &self,
+        allocations: &[(AccountAddress, AdicAmount)],
+    ) -> Result<()> {
+        for (addr, amount) in allocations {
+            self.balance_manager
+                .credit(*addr, *amount)
+                .await
+                .map_err(|e| adic_types::AdicError::InvalidParameter(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// Comprehensive message validation including per-axis acyclicity
+    ///
+    /// As specified in ADIC Yellow Paper Section 7.3:
+    /// "Validate(x): check signature, format, per-axis acyclicity, assert Admissible(x, A(x)), escrow deposit D"
     pub async fn validate_and_slash(&self, message: &AdicMessage) -> Result<ValidationResult> {
-        let result = self.validator.validate_message(message);
+        let mut result = self.validator.validate_message(message);
+
+        // Per-axis acyclicity check (Yellow Paper §2.2, 7.3)
+        // This is CRITICAL for security - prevents axis-specific cycles
+        if result.is_valid {
+            let axes: Vec<adic_types::AxisId> =
+                message.features.phi.iter().map(|phi| phi.axis).collect();
+
+            match self
+                .per_axis_clock
+                .validate_per_axis_acyclicity(
+                    &message.id,
+                    &message.proposer_pk,
+                    &axes,
+                    &message.parents,
+                )
+                .await
+            {
+                Ok(_) => {
+                    // Validation passed - record the message in per-axis clocks
+                    if let Err(e) = self
+                        .per_axis_clock
+                        .record_message(&message.id, &message.proposer_pk, &axes)
+                        .await
+                    {
+                        result.add_error(format!("Failed to record per-axis clock: {}", e));
+                    }
+                }
+                Err(e) => {
+                    result.add_error(format!("Per-axis acyclicity violation: {}", e));
+                }
+            }
+        }
+
         if !result.is_valid {
             let reason = result.errors.join(", ");
             // Slash the deposit for the invalid message
@@ -147,12 +247,16 @@ impl ConsensusEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use adic_storage::{store::BackendType, StorageConfig};
-    use adic_types::features::{AxisPhi, QpDigits};
-    use adic_types::{AdicFeatures, AdicMeta, ConflictId, MessageId, PublicKey};
-    use chrono::Utc;
     use std::sync::Arc;
+
+    use adic_storage::{store::BackendType, StorageConfig};
+    use adic_types::{
+        features::{AxisPhi, QpDigits},
+        AdicFeatures, AdicMeta, ConflictId, MessageId, PublicKey,
+    };
+    use chrono::Utc;
+
+    use super::*;
 
     fn create_test_storage() -> Arc<StorageEngine> {
         let storage_config = StorageConfig {
@@ -166,7 +270,7 @@ mod tests {
     async fn test_consensus_engine_creation() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let engine = ConsensusEngine::new(params, storage);
+        let engine = ConsensusEngine::new_standalone(params, storage);
         let params = engine.params().await;
         assert_eq!(params.d, 3);
         assert_eq!(params.k, 20); // Production value from paper
@@ -177,8 +281,9 @@ mod tests {
     async fn test_validate_and_slash_with_invalid_signature() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let engine = ConsensusEngine::new(params, storage);
+        let engine = ConsensusEngine::new_standalone(params.clone(), storage);
 
+        let proposer = PublicKey::from_bytes([1; 32]);
         let mut message = AdicMessage::new(
             vec![],
             AdicFeatures::new(vec![
@@ -187,19 +292,23 @@ mod tests {
                 AxisPhi::new(2, QpDigits::from_u64(3, 3, 10)),
             ]),
             AdicMeta::new(Utc::now()),
-            PublicKey::from_bytes([1; 32]),
+            proposer,
             vec![],
         );
 
         // Add a non-empty but invalid signature
         message.signature = adic_types::Signature::new(vec![1; 64]);
 
-        // First escrow deposit for the message
+        // Seed balance for the proposer (required per Yellow Paper §6.1)
+        let proposer_addr = AccountAddress::from_public_key(&proposer);
         engine
-            .deposits
-            .escrow(message.id, PublicKey::from_bytes([1; 32]))
+            .balance_manager()
+            .credit(proposer_addr, AdicAmount::from_adic(100.0))
             .await
             .unwrap();
+
+        // First escrow deposit for the message
+        engine.deposits.escrow(message.id, proposer).await.unwrap();
 
         let result = engine.validate_and_slash(&message).await.unwrap();
 
@@ -216,7 +325,7 @@ mod tests {
     async fn test_validate_and_slash_invalid_message() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let engine = ConsensusEngine::new(params, storage);
+        let engine = ConsensusEngine::new_standalone(params.clone(), storage);
 
         // Create an invalid message with too many parents
         let mut parents = vec![];
@@ -224,6 +333,7 @@ mod tests {
             parents.push(MessageId::new(&[i; 32]));
         }
 
+        let proposer = PublicKey::from_bytes([1; 32]);
         let message = AdicMessage::new(
             parents,
             AdicFeatures::new(vec![
@@ -232,16 +342,20 @@ mod tests {
                 AxisPhi::new(2, QpDigits::from_u64(3, 3, 10)),
             ]),
             AdicMeta::new(Utc::now()),
-            PublicKey::from_bytes([1; 32]),
+            proposer,
             vec![],
         );
 
-        // First escrow a deposit for this message
+        // Seed balance for the proposer (required per Yellow Paper §6.1)
+        let proposer_addr = AccountAddress::from_public_key(&proposer);
         engine
-            .deposits
-            .escrow(message.id, PublicKey::from_bytes([1; 32]))
+            .balance_manager()
+            .credit(proposer_addr, AdicAmount::from_adic(100.0))
             .await
             .unwrap();
+
+        // First escrow a deposit for this message
+        engine.deposits.escrow(message.id, proposer).await.unwrap();
 
         let result = engine.validate_and_slash(&message).await.unwrap();
         assert!(!result.is_valid);
@@ -256,7 +370,7 @@ mod tests {
     async fn test_consensus_engine_getters() {
         let params_orig = AdicParams::default();
         let storage = create_test_storage();
-        let engine = ConsensusEngine::new(params_orig.clone(), storage);
+        let engine = ConsensusEngine::new_standalone(params_orig.clone(), storage);
 
         let params = engine.params().await;
         assert_eq!(params.d, params_orig.d);
@@ -274,14 +388,15 @@ mod tests {
     async fn test_consensus_engine_reputation_tracking() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let engine = ConsensusEngine::new(params, storage);
+        let engine = ConsensusEngine::new_standalone(params, storage);
 
         let proposer = PublicKey::from_bytes([2; 32]);
         let initial_rep = engine.reputation.get_reputation(&proposer).await;
         assert_eq!(initial_rep, 1.0);
 
-        // Good update
-        engine.reputation.good_update(&proposer, 5.0, 10).await;
+        // Good update - use weight > 1.0 to increase reputation with EMA formula
+        // With default gamma=0.9: new_rep = 0.9*1.0 + 0.1*5.0 = 1.4
+        engine.reputation.good_update_def6_1(&proposer, 5.0).await;
         let new_rep = engine.reputation.get_reputation(&proposer).await;
         assert!(new_rep > initial_rep);
 
@@ -295,7 +410,7 @@ mod tests {
     async fn test_consensus_engine_conflict_resolution() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let engine = ConsensusEngine::new(params, storage.clone());
+        let engine = ConsensusEngine::new_standalone(params, storage.clone());
 
         let conflict_id = ConflictId::new("test-conflict".to_string());
 
@@ -338,8 +453,8 @@ mod tests {
         storage.store_message(&message2).await.unwrap();
 
         // Set up reputation
-        engine.reputation.good_update(&proposer1, 3.0, 1).await;
-        engine.reputation.good_update(&proposer2, 1.0, 1).await;
+        engine.reputation.good_update_def6_1(&proposer1, 1.0).await;
+        engine.reputation.good_update_def6_1(&proposer2, 1.0).await;
 
         // Update support using track_conflict (uses paper-accurate calculation)
         engine

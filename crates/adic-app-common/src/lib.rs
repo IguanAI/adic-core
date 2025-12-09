@@ -23,7 +23,6 @@ pub use lifecycle::{
 };
 pub use message_trait::{AppMessage, AppMessageType, RepRequirements};
 pub use network_metadata::{NetworkMetadataRegistry, NodeNetworkInfo};
-
 #[cfg(feature = "http-metadata")]
 pub use network_metadata_http::{HttpMetadataConfig, HttpMetadataFetcher, MetadataResponse};
 pub use parameter_store::{ParameterChange, ParameterMetadata, ParameterStore, ValidationRule};

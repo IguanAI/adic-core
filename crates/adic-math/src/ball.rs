@@ -1,5 +1,6 @@
-use adic_types::features::QpDigits;
 use std::collections::HashSet;
+
+use adic_types::features::QpDigits;
 
 pub fn ball_id(x: &QpDigits, radius: usize) -> Vec<u8> {
     x.ball_id(radius)

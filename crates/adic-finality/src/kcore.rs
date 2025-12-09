@@ -1,10 +1,12 @@
-use adic_storage::StorageEngine;
-use adic_types::{MessageId, Result};
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
+};
 
 use adic_consensus::ReputationTracker;
+use adic_storage::StorageEngine;
+use adic_types::{MessageId, Result};
+use tokio::sync::RwLock;
 
 /// Result of k-core analysis
 #[derive(Debug, Clone)]

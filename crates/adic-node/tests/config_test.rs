@@ -1,5 +1,6 @@
-use adic_node::NodeConfig;
 use std::path::PathBuf;
+
+use adic_node::NodeConfig;
 
 #[test]
 fn test_bootstrap_config_loads() {

@@ -1,9 +1,12 @@
-use crate::overlap_penalties::OverlapPenaltyTracker;
-use crate::types::{Ballot, GovernanceVote, Hash, QuorumStats, VoteResult};
-use crate::{GovernanceError, Result};
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
+
 use tracing::{debug, info};
+
+use crate::{
+    overlap_penalties::OverlapPenaltyTracker,
+    types::{Ballot, GovernanceVote, Hash, QuorumStats, VoteResult},
+    GovernanceError, Result,
+};
 
 /// Voting engine for tallying governance votes with Rep-based bounded credits
 pub struct VotingEngine {
@@ -187,9 +190,10 @@ impl VotingEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::PublicKey;
     use chrono::Utc;
+
+    use super::*;
 
     #[test]
     fn test_voting_credits_calculation() {

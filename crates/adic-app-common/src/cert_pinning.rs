@@ -4,7 +4,8 @@
 //! This provides protection against certificate authority compromise and man-in-the-middle attacks.
 
 #[cfg(feature = "http-metadata")]
-use crate::security::CertificatePinning;
+use std::sync::Arc;
+
 #[cfg(feature = "http-metadata")]
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 #[cfg(feature = "http-metadata")]
@@ -12,9 +13,10 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 #[cfg(feature = "http-metadata")]
 use rustls::{ClientConfig, DigitallySignedStruct, Error as TlsError, SignatureScheme};
 #[cfg(feature = "http-metadata")]
-use std::sync::Arc;
-#[cfg(feature = "http-metadata")]
 use tracing::{debug, warn};
+
+#[cfg(feature = "http-metadata")]
+use crate::security::CertificatePinning;
 
 #[cfg(feature = "http-metadata")]
 /// Custom certificate verifier that implements certificate pinning

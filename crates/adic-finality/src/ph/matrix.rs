@@ -1,5 +1,6 @@
-use super::simplex::{SimplexId, SimplicialComplex};
 use tracing::{debug, info};
+
+use super::simplex::{SimplexId, SimplicialComplex};
 
 /// A sparse column in the boundary matrix (represented as a sorted list of row indices)
 /// Working over F₂ (binary field), we don't need coefficients - just presence/absence
@@ -196,9 +197,10 @@ impl BoundaryMatrix {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::ph::simplex::SimplicialComplex;
-    use std::collections::HashSet;
 
     #[test]
     fn test_matrix_creation() {

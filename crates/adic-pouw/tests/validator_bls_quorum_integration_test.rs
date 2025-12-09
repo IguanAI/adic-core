@@ -6,13 +6,14 @@
 //! - ResultValidator uses quorum for validation
 //! - BLSCoordinator provides threshold signatures
 
+use std::sync::Arc;
+
 use adic_consensus::ReputationTracker;
 use adic_crypto::{BLSThresholdSigner, Keypair, ThresholdConfig};
 use adic_pouw::{BLSCoordinator, BLSCoordinatorConfig, ResultValidator, ValidatorConfig};
 use adic_quorum::QuorumSelector;
 use adic_types::PublicKey;
 use adic_vrf::{VRFConfig, VRFService};
-use std::sync::Arc;
 
 #[tokio::test]
 async fn test_validator_quorum_selection_integration() {

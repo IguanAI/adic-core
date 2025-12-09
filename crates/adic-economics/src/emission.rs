@@ -1,10 +1,14 @@
-use crate::balance::BalanceManager;
-use crate::supply::TokenSupply;
-use crate::types::{AccountAddress, AdicAmount, EmissionSchedule, TransferEvent, TransferReason};
-use anyhow::{bail, Result};
 use std::sync::Arc;
+
+use anyhow::{bail, Result};
 use tokio::sync::RwLock;
 use tracing::{debug, info};
+
+use crate::{
+    balance::BalanceManager,
+    supply::TokenSupply,
+    types::{AccountAddress, AdicAmount, EmissionSchedule, TransferEvent, TransferReason},
+};
 
 pub struct EmissionMetrics {
     pub total_emitted: AdicAmount,

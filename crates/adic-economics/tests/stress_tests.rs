@@ -1,7 +1,12 @@
+use std::{
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
+
 use adic_economics::{storage::MemoryStorage, AccountAddress, AdicAmount, EconomicsEngine};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 use tokio::time::timeout;
 
 /// Stress test with high-volume concurrent transfers

@@ -1,10 +1,11 @@
+use std::sync::Arc;
+
 use adic_consensus::ConsensusEngine;
 use adic_finality::{FinalityConfig, FinalityEngine};
 use adic_network::{NetworkConfig, NetworkEngine, TransportConfig};
 use adic_storage::{StorageConfig, StorageEngine};
 use adic_types::AdicParams;
 use libp2p::identity::Keypair;
-use std::sync::Arc;
 use tempfile::tempdir;
 use tracing::info;
 
@@ -36,7 +37,10 @@ async fn test_single_node_creation() {
     std::mem::forget(temp_dir); // Prevent cleanup during test
 
     info!("Creating consensus engine...");
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
 
     info!("Creating finality engine...");
     let finality = Arc::new(

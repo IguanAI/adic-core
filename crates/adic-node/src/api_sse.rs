@@ -4,8 +4,8 @@
 //! for clients that prefer HTTP-based streaming. SSE is simpler than
 //! WebSocket but only supports server-to-client messages.
 
-use crate::events::{EventBus, EventPriority, NodeEvent};
-use crate::metrics::Metrics;
+use std::{collections::HashSet, convert::Infallible, pin::Pin, sync::Arc, time::Duration};
+
 use axum::{
     extract::{Query, State},
     response::{
@@ -15,12 +15,12 @@ use axum::{
 };
 use futures_util::stream::{self, Stream};
 use serde::Deserialize;
-use std::collections::HashSet;
-use std::convert::Infallible;
-use std::pin::Pin;
-use std::sync::Arc;
-use std::time::Duration;
 use tracing::{debug, error, info};
+
+use crate::{
+    events::{EventBus, EventPriority, NodeEvent},
+    metrics::Metrics,
+};
 
 /// Query parameters for SSE connection
 #[derive(Debug, Deserialize)]

@@ -4,11 +4,13 @@
 //! deterministic re-execution. Input data is stored by its content hash and verified
 //! on retrieval to ensure integrity.
 
-use crate::Hash;
+use std::sync::Arc;
+
 use adic_storage::{StorageBackend, StorageError};
 use adic_types::MessageId;
-use std::sync::Arc;
 use tracing::{debug, warn};
+
+use crate::Hash;
 
 pub type Result<T> = std::result::Result<T, StorageError>;
 
@@ -176,8 +178,9 @@ impl ContentAddressedInputStore {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_storage::MemoryBackend;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_store_and_retrieve_input() {

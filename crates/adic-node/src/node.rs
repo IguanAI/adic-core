@@ -1,27 +1,19 @@
-use crate::config::NodeConfig;
-use crate::events::{
-    AxisData, BalanceChangeType, EventBus, FinalityType, NodeEvent, RejectionType,
-};
-use crate::genesis::{account_address_from_hex, GenesisManifest};
-use crate::metrics::Metrics;
-use crate::update_manager;
-use crate::wallet::NodeWallet;
-use crate::wallet_registry::WalletRegistry;
+use std::{net::SocketAddr, sync::Arc};
+
 use adic_app_common::{NetworkMetadataRegistry, ParameterStore};
 use adic_consensus::{ConsensusEngine, ReputationChangeEvent};
 use adic_crypto::{BLSThresholdSigner, Keypair, ThresholdConfig};
-use adic_economics::balance::{BalanceChangeEvent, BalanceChangeTypeEvent};
-use adic_economics::{AccountAddress, AdicAmount, EconomicsEngine};
+use adic_economics::{
+    balance::{BalanceChangeEvent, BalanceChangeTypeEvent},
+    AccountAddress, AdicAmount, EconomicsEngine,
+};
 use adic_finality::{FinalityConfig, FinalityEngine, FinalityMetrics};
 use adic_mrw::MrwEngine;
-use adic_network::peer::PeerEvent;
-use adic_network::sync::SyncEvent;
-use adic_network::{NetworkConfig, NetworkEngine};
+use adic_network::{peer::PeerEvent, sync::SyncEvent, NetworkConfig, NetworkEngine};
 use adic_pouw::{
     BLSCoordinator, BLSCoordinatorConfig, DKGManager, DKGOrchestrator, DKGOrchestratorConfig,
 };
-use adic_storage::store::BackendType;
-use adic_storage::{MessageIndex, StorageConfig, StorageEngine, TipManager};
+use adic_storage::{store::BackendType, MessageIndex, StorageConfig, StorageEngine, TipManager};
 use adic_types::{
     AdicFeatures, AdicMessage, AdicMeta, AxisId, AxisPhi, EncoderData, EncoderSet, MessageId,
     PublicKey, QpDigits,
@@ -30,10 +22,18 @@ use adic_vrf::{VRFConfig, VRFService};
 use anyhow::Result;
 use chrono::Utc;
 use libp2p::identity::Keypair as LibP2pKeypair;
-use std::net::SocketAddr;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, error, info, warn};
+
+use crate::{
+    config::NodeConfig,
+    events::{AxisData, BalanceChangeType, EventBus, FinalityType, NodeEvent, RejectionType},
+    genesis::{account_address_from_hex, GenesisManifest},
+    metrics::Metrics,
+    update_manager,
+    wallet::NodeWallet,
+    wallet_registry::WalletRegistry,
+};
 
 pub struct AdicNode {
     pub config: NodeConfig,
@@ -150,9 +150,22 @@ impl AdicNode {
 
         let storage = Arc::new(StorageEngine::new(storage_config)?);
 
-        // Create consensus engine
+        // Create shared BalanceManager (Yellow Paper §6.1)
+        // This single BalanceManager is shared between consensus and economics engines
+        // to enforce that deposits are locked against actual balances
+        let economics_storage: Arc<dyn adic_economics::storage::EconomicsStorage> =
+            Arc::new(adic_economics::storage::MemoryStorage::new());
+        let shared_balance_manager = Arc::new(adic_economics::BalanceManager::new(
+            economics_storage.clone(),
+        ));
+
+        // Create consensus engine with shared BalanceManager
         let adic_params = config.adic_params();
-        let mut consensus_engine = ConsensusEngine::new(adic_params.clone(), storage.clone());
+        let mut consensus_engine = ConsensusEngine::new(
+            adic_params.clone(),
+            storage.clone(),
+            shared_balance_manager.clone(),
+        );
 
         // Wire metrics to deposit manager
         consensus_engine.deposits.set_metrics(
@@ -168,6 +181,7 @@ impl AdicNode {
         consensus_engine.admissibility.set_metrics(
             Arc::new(metrics.admissibility_checks_total.clone()),
             Arc::new(metrics.admissibility_s_failures.clone()),
+            Arc::new(metrics.admissibility_c1_failures.clone()),
             Arc::new(metrics.admissibility_c2_failures.clone()),
             Arc::new(metrics.admissibility_c3_failures.clone()),
         );
@@ -279,9 +293,15 @@ impl AdicNode {
         let wallet_registry = Arc::new(WalletRegistry::new(storage.clone()));
         wallet_registry.load_from_storage().await?;
 
-        // Create economics engine
-        let economics_storage = Arc::new(adic_economics::storage::MemoryStorage::new());
-        let economics = Arc::new(EconomicsEngine::new(economics_storage.clone()).await?);
+        // Create economics engine with the shared BalanceManager (Yellow Paper §6.1)
+        // Both consensus and economics share the same balance ledger
+        let economics = Arc::new(
+            EconomicsEngine::new_with_balance_manager(
+                economics_storage.clone(),
+                shared_balance_manager.clone(),
+            )
+            .await?,
+        );
 
         // Register balance event callback to bridge economics events to node events
         {
@@ -693,7 +713,7 @@ impl AdicNode {
                 transport: adic_network::TransportConfig {
                     quic_listen_addr: format!("0.0.0.0:{}", config.network.quic_port)
                         .parse()
-                        .unwrap(),
+                        .expect("quic listen address format is valid"),
                     use_production_tls: config.network.use_production_tls,
                     ca_cert_path: config.network.ca_cert_path.clone(),
                     node_cert_path: config.network.node_cert_path.clone(),
@@ -1239,9 +1259,11 @@ impl AdicNode {
         *self.keypair.public_key()
     }
 
-    pub fn get_deposit_amount(&self) -> AdicAmount {
-        // Get from genesis config - 0.1 ADIC per paper
-        AdicAmount::from_adic(0.1)
+    /// Get the required deposit amount from consensus parameters
+    /// This is governable via AdicParams.deposit (Yellow Paper §6)
+    pub async fn get_deposit_amount(&self) -> AdicAmount {
+        let params = self.consensus.params().await;
+        AdicAmount::from_adic(params.deposit)
     }
 
     pub fn wallet_address(&self) -> AccountAddress {
@@ -1322,9 +1344,12 @@ impl AdicNode {
         let mut eligible_nodes = Vec::new();
 
         for peer_info in alive_peers {
-            // unwrap is safe because get_alive_peers_with_metadata filters for Some
-            let asn = peer_info.asn.unwrap();
-            let region = peer_info.region.clone().unwrap();
+            // expect is safe because get_alive_peers_with_metadata filters for Some
+            let asn = peer_info.asn.expect("alive peers have ASN from filter");
+            let region = peer_info
+                .region
+                .clone()
+                .expect("alive peers have region from filter");
 
             let node = adic_quorum::NodeInfo {
                 public_key: peer_info.public_key,
@@ -1377,9 +1402,8 @@ impl AdicNode {
                         // Update MrwEngine params
                         mrw.update_params(&new_params).await;
 
-                        // Update FinalityEngine params
-                        // Note: F2 params (max_betti, min_persistence) use defaults for now
-                        finality.update_params(&new_params, 2, 0.01).await;
+                        // Update FinalityEngine params (all F2 params from AdicParams)
+                        finality.update_params(&new_params).await;
 
                         info!("✅ All engines updated with new parameters");
                     }
@@ -1724,48 +1748,59 @@ impl AdicNode {
                 .await?;
         }
 
-        // 4. Create the message
-        let mut message = if let Some(t) = transfer {
-            AdicMessage::new_with_transfer(
-                parents.clone(),
-                features,
-                AdicMeta::new(Utc::now()),
-                *self.keypair.public_key(),
-                t,
-                content,
-            )
+        // 3.5 CONFLICT DETECTION: Check for conflicts BEFORE message creation
+        // Per Yellow Paper Section 4.2: detect conflicts proactively
+        let proposer_pk = *self.keypair.public_key();
+        let transfer_amount = transfer.as_ref().map(|t| t.amount);
+        let available_balance = if transfer.is_some() {
+            let proposer_addr =
+                adic_economics::AccountAddress::from_public_key(&self.wallet.public_key());
+            self.economics
+                .balances
+                .get_balance(proposer_addr)
+                .await
+                .map(|b| b.to_adic() as u64)
+                .unwrap_or(0)
         } else {
-            AdicMessage::new(
-                parents.clone(),
-                features,
-                AdicMeta::new(Utc::now()),
-                *self.keypair.public_key(),
-                content,
+            0
+        };
+
+        let conflict_id = self
+            .consensus
+            .conflict_detector
+            .detect_conflicts(
+                &proposer_pk,
+                &parents,
+                transfer_amount,
+                available_balance,
+                &self.storage,
             )
+            .await;
+
+        // 4. Create the message with conflict info if detected
+        let meta = if let Some(ref cid) = conflict_id {
+            debug!(
+                conflict_id = %cid.0,
+                "Conflict detected during message creation"
+            );
+            AdicMeta::new(Utc::now()).with_conflict(cid.clone())
+        } else {
+            AdicMeta::new(Utc::now())
+        };
+
+        let mut message = if let Some(t) = transfer.clone() {
+            AdicMessage::new_with_transfer(parents.clone(), features, meta, proposer_pk, t, content)
+        } else {
+            AdicMessage::new(parents.clone(), features, meta, proposer_pk, content)
         };
 
         // Sign the message before validation
         let signature = self.keypair.sign(&message.to_bytes());
         message.signature = signature;
 
-        // 4. Escrow deposit
-        let proposer_pk = *self.keypair.public_key();
-        let deposit_amount = self.consensus.deposits.get_deposit_amount().await;
-        self.consensus
-            .deposits
-            .escrow(message.id, proposer_pk)
-            .await?;
-
-        // Emit deposit escrowed event
-        self.event_bus.emit(NodeEvent::DepositEscrowed {
-            message_id: hex::encode(message.id.as_bytes()),
-            validator_address: hex::encode(proposer_pk.as_bytes()),
-            amount: deposit_amount.to_adic().to_string(),
-            timestamp: Utc::now(),
-        });
-
-        // 5. Perform C1-C3 admissibility checks BEFORE validation
-        // This is critical for consensus security
+        // 5. CRITICAL: Perform C1-C3 admissibility checks BEFORE escrowing deposit
+        // This prevents users from being slashed for algorithmic failures in parent selection
+        // Per ADIC Yellow Paper: admissibility must be verified before any deposit is at risk
         if !parents.is_empty() {
             // Non-genesis messages must pass C1-C3
             let mut parent_features = Vec::new();
@@ -1807,11 +1842,11 @@ impl AdicNode {
                 }
             }
 
-            // Check C1-C3 admissibility
+            // Check C1-C3 admissibility BEFORE escrowing any deposit
             debug!(
                 parent_count = parent_reputations.len(),
                 reputations = ?parent_reputations,
-                "C1-C3 admissibility check"
+                "C1-C3 admissibility check (pre-escrow)"
             );
             let admissibility_result = self
                 .consensus
@@ -1821,26 +1856,11 @@ impl AdicNode {
 
             if !admissibility_result.is_admissible() {
                 warn!(
-                    "Message failed C1-C3 admissibility: {}",
+                    "Message failed C1-C3 admissibility (pre-escrow): {}",
                     admissibility_result.details
                 );
 
-                // Slash the deposit for failing admissibility
-                self.consensus
-                    .deposits
-                    .slash(&message.id, &admissibility_result.details)
-                    .await?;
-
-                // Emit deposit slashed event
-                self.event_bus.emit(NodeEvent::DepositSlashed {
-                    message_id: hex::encode(message.id.as_bytes()),
-                    validator_address: hex::encode(proposer_pk.as_bytes()),
-                    amount: deposit_amount.to_adic().to_string(),
-                    reason: admissibility_result.details.clone(),
-                    timestamp: Utc::now(),
-                });
-
-                // Emit message rejected event
+                // Emit message rejected event - NO deposit was escrowed, so NO slashing
                 self.event_bus.emit(NodeEvent::MessageRejected {
                     message_id: hex::encode(message.id.as_bytes()),
                     reason: admissibility_result.details.clone(),
@@ -1848,17 +1868,37 @@ impl AdicNode {
                     timestamp: Utc::now(),
                 });
 
+                // Return error without slashing - this is an algorithmic failure, not a fault
                 return Err(anyhow::anyhow!(
-                    "C1-C3 admissibility failed: {}",
+                    "C1-C3 admissibility failed (selection error, no deposit at risk): {}",
                     admissibility_result.details
                 ));
             }
 
             info!(
-                "Message passed C1-C3 checks (score: {:.2})",
-                admissibility_result.score
+                "Message passed C1-C3 checks (score: {:.2}, c1: {}, c2: {}, c3: {})",
+                admissibility_result.score,
+                admissibility_result.c1_passed,
+                admissibility_result.c2_passed,
+                admissibility_result.c3_passed
             );
         }
+
+        // 5. NOW escrow deposit - only after admissibility is verified
+        // At this point, we know the message has valid parents
+        let deposit_amount = self.consensus.deposits.get_deposit_amount().await;
+        self.consensus
+            .deposits
+            .escrow(message.id, proposer_pk)
+            .await?;
+
+        // Emit deposit escrowed event
+        self.event_bus.emit(NodeEvent::DepositEscrowed {
+            message_id: hex::encode(message.id.as_bytes()),
+            validator_address: hex::encode(proposer_pk.as_bytes()),
+            amount: deposit_amount.to_adic().to_string(),
+            timestamp: Utc::now(),
+        });
 
         // 6. Validate the message (additional validation beyond C1-C3)
         let validation_result = self.consensus.validate_and_slash(&message).await?;
@@ -1892,6 +1932,32 @@ impl AdicNode {
         }
         // Store message
         self.storage.store_message(&message).await?;
+
+        // 6. Register pending transfer and track conflict if detected
+        // Per Yellow Paper Section 4.2: track conflicts for energy descent resolution
+        if let Some(ref t) = transfer {
+            self.consensus
+                .conflict_detector
+                .register_pending_transfer(&proposer_pk, message.id, t.amount)
+                .await;
+        }
+
+        if let Some(ref cid) = conflict_id {
+            // Register this message as part of the conflict
+            self.consensus
+                .conflict_detector
+                .add_to_conflict(cid, message.id)
+                .await;
+
+            // Track conflict in energy descent tracker for resolution
+            if let Err(e) = self.consensus.track_conflict(cid.clone(), message.id).await {
+                warn!(
+                    conflict_id = %cid.0,
+                    error = %e,
+                    "Failed to track conflict in energy descent"
+                );
+            }
+        }
 
         // Update indices - fetch actual parent depths
         let mut parent_depths: Vec<u32> = Vec::new();
@@ -1932,9 +1998,13 @@ impl AdicNode {
         });
 
         // Add to finality engine
+        // Use configured rho per axis for diversity tracking (not hardcoded 3)
+        let params = self.consensus.params().await;
         let mut ball_ids = std::collections::HashMap::new();
         for axis_phi in &message.features.phi {
-            ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(3));
+            let axis_idx = axis_phi.axis.0 as usize;
+            let rho = params.rho.get(axis_idx).copied().unwrap_or(2) as usize;
+            ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
         }
 
         self.finality
@@ -2018,9 +2088,7 @@ impl AdicNode {
                     // Collect features from all parents for this axis
                     let parent_axis_features: Vec<&QpDigits> = all_parent_features
                         .iter()
-                        .filter_map(|pf| {
-                            pf.get_axis(AxisId(axis_idx as u32)).map(|ap| &ap.qp_digits)
-                        })
+                        .filter_map(|pf| pf.get_axis(AxisId(axis_idx)).map(|ap| &ap.qp_digits))
                         .collect();
 
                     if !parent_axis_features.is_empty() {
@@ -2047,11 +2115,11 @@ impl AdicNode {
                             digits: new_digits,
                             p: parent_axis_features[0].p,
                         };
-                        new_features.push(AxisPhi::new(axis_idx as u32, new_qp));
+                        new_features.push(AxisPhi::new(axis_idx, new_qp));
                     } else {
                         // Fallback if no parent features found for this axis
                         let default_qp = QpDigits::from_u64(1 + axis_idx as u64, params.p, 10);
-                        new_features.push(AxisPhi::new(axis_idx as u32, default_qp));
+                        new_features.push(AxisPhi::new(axis_idx, default_qp));
                     }
                 }
 
@@ -2070,32 +2138,55 @@ impl AdicNode {
                 .await?;
         }
 
-        // Create the message
-        let mut message = if let Some(t) = transfer {
-            AdicMessage::new_with_transfer(
-                parents.clone(),
-                features,
-                AdicMeta::new(Utc::now()),
-                *self.keypair.public_key(),
-                t,
-                content,
-            )
+        // CONFLICT DETECTION: Check for conflicts BEFORE message creation
+        // Per Yellow Paper Section 4.2: detect conflicts proactively
+        let proposer_pk = *self.keypair.public_key();
+        let transfer_amount = transfer.as_ref().map(|t| t.amount);
+        let available_balance = if transfer.is_some() {
+            let proposer_addr =
+                adic_economics::AccountAddress::from_public_key(&self.wallet.public_key());
+            self.economics
+                .balances
+                .get_balance(proposer_addr)
+                .await
+                .map(|b| b.to_adic() as u64)
+                .unwrap_or(0)
         } else {
-            AdicMessage::new(
-                parents.clone(),
-                features,
-                AdicMeta::new(Utc::now()),
-                *self.keypair.public_key(),
-                content,
+            0
+        };
+
+        let conflict_id = self
+            .consensus
+            .conflict_detector
+            .detect_conflicts(
+                &proposer_pk,
+                &parents,
+                transfer_amount,
+                available_balance,
+                &self.storage,
             )
+            .await;
+
+        // Create the message with conflict info if detected
+        let meta = if let Some(ref cid) = conflict_id {
+            debug!(
+                conflict_id = %cid.0,
+                "Conflict detected during message creation (with explicit parents)"
+            );
+            AdicMeta::new(Utc::now()).with_conflict(cid.clone())
+        } else {
+            AdicMeta::new(Utc::now())
+        };
+
+        let mut message = if let Some(t) = transfer.clone() {
+            AdicMessage::new_with_transfer(parents.clone(), features, meta, proposer_pk, t, content)
+        } else {
+            AdicMessage::new(parents.clone(), features, meta, proposer_pk, content)
         };
 
         // Sign the message
         let signature = self.keypair.sign(&message.to_bytes());
         message.signature = signature;
-
-        // Escrow deposit
-        let proposer_pk = *self.keypair.public_key();
         let deposit_amount = self.consensus.deposits.get_deposit_amount().await;
         self.consensus
             .deposits
@@ -2282,6 +2373,32 @@ impl AdicNode {
         // Store message
         self.storage.store_message(&message).await?;
 
+        // Register pending transfer and track conflict if detected
+        // Per Yellow Paper Section 4.2: track conflicts for energy descent resolution
+        if let Some(ref t) = transfer {
+            self.consensus
+                .conflict_detector
+                .register_pending_transfer(&proposer_pk, message.id, t.amount)
+                .await;
+        }
+
+        if let Some(ref cid) = conflict_id {
+            // Register this message as part of the conflict
+            self.consensus
+                .conflict_detector
+                .add_to_conflict(cid, message.id)
+                .await;
+
+            // Track conflict in energy descent tracker for resolution
+            if let Err(e) = self.consensus.track_conflict(cid.clone(), message.id).await {
+                warn!(
+                    conflict_id = %cid.0,
+                    error = %e,
+                    "Failed to track conflict in energy descent"
+                );
+            }
+        }
+
         // Update indices - calculate parent depths
         let mut parent_depths: Vec<u32> = Vec::new();
         for parent_id in &parents {
@@ -2300,9 +2417,13 @@ impl AdicNode {
         }
 
         // Add to finality engine
+        // Use configured rho per axis for diversity tracking (not hardcoded 3)
+        let params = self.consensus.params().await;
         let mut ball_ids = std::collections::HashMap::new();
         for axis_phi in &message.features.phi {
-            ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(3));
+            let axis_idx = axis_phi.axis.0 as usize;
+            let rho = params.rho.get(axis_idx).copied().unwrap_or(2) as usize;
+            ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
         }
 
         self.finality
@@ -2416,15 +2537,112 @@ impl AdicNode {
             // Get pending messages from the network buffer
             let messages = network.read().await.get_pending_messages().await;
 
-            for msg in messages {
+            'msg_loop: for msg in messages {
                 debug!(
                     message_id = %hex::encode(msg.id.as_bytes()),
                     "Processing message from network"
                 );
 
-                // Validate the message
+                // Validate the message (signature, structure, acyclicity)
                 let validation_result = self.consensus.validate_and_slash(&msg).await?;
                 if validation_result.is_valid {
+                    // NEW: C1-C3 admissibility check for non-genesis messages (Yellow Paper §4)
+                    // Network messages must meet admissibility even though they don't escrow deposits
+                    if !msg.parents.is_empty() {
+                        let mut parent_features = Vec::new();
+                        let mut parent_reputations = Vec::new();
+
+                        for parent_id in &msg.parents {
+                            match self.storage.get_message(parent_id).await {
+                                Ok(Some(parent)) => {
+                                    // Extract parent features for C1 check
+                                    let mut features = Vec::new();
+                                    for axis_phi in &parent.features.phi {
+                                        features.push(axis_phi.qp_digits.clone());
+                                    }
+                                    parent_features.push(features);
+
+                                    // Get parent reputation for C3 check
+                                    parent_reputations.push(
+                                        self.consensus
+                                            .reputation
+                                            .get_reputation(&parent.proposer_pk)
+                                            .await,
+                                    );
+                                }
+                                Ok(None) => {
+                                    // Missing parent - may not be synced yet, skip this message
+                                    debug!(
+                                        message_id = %hex::encode(msg.id.as_bytes()),
+                                        parent_id = %hex::encode(parent_id.as_bytes()),
+                                        "Network message has missing parent - skipping"
+                                    );
+                                    continue 'msg_loop;
+                                }
+                                Err(e) => {
+                                    debug!(
+                                        message_id = %hex::encode(msg.id.as_bytes()),
+                                        error = %e,
+                                        "Error fetching parent for network message - skipping"
+                                    );
+                                    continue 'msg_loop;
+                                }
+                            }
+                        }
+
+                        // Check C1-C3 admissibility (metrics updated automatically by admissibility checker)
+                        match self.consensus.admissibility().check_message(
+                            &msg,
+                            &parent_features,
+                            &parent_reputations,
+                        ) {
+                            Ok(result) if !result.is_admissible() => {
+                                warn!(
+                                    message_id = %hex::encode(msg.id.as_bytes()),
+                                    c1_passed = result.c1_passed,
+                                    c2_passed = result.c2_passed,
+                                    c3_passed = result.c3_passed,
+                                    "Network message failed C1-C3 admissibility - rejecting"
+                                );
+                                continue 'msg_loop;
+                            }
+                            Err(e) => {
+                                warn!(
+                                    message_id = %hex::encode(msg.id.as_bytes()),
+                                    error = %e,
+                                    "C1-C3 admissibility check error for network message - rejecting"
+                                );
+                                continue 'msg_loop;
+                            }
+                            _ => {} // Admissible - continue
+                        }
+                    }
+
+                    // NEW: Transfer validation for messages with value transfers
+                    if let Some(transfer) = msg.get_transfer() {
+                        if let Err(e) = self
+                            .economics
+                            .balances
+                            .validate_transfer(
+                                &transfer.from,
+                                &transfer.to,
+                                transfer.amount,
+                                transfer.nonce,
+                            )
+                            .await
+                        {
+                            warn!(
+                                message_id = %hex::encode(msg.id.as_bytes()),
+                                from = %hex::encode(&transfer.from),
+                                to = %hex::encode(&transfer.to),
+                                amount = transfer.amount,
+                                error = %e,
+                                "Network message failed transfer validation - rejecting"
+                            );
+                            continue 'msg_loop;
+                        }
+                    }
+
                     // Store valid messages
                     self.storage
                         .store_message(&msg)
@@ -2435,9 +2653,13 @@ impl AdicNode {
                     self.tip_manager.add_tip(msg.id, 1.0).await;
 
                     // Add to finality engine
+                    // Use configured rho per axis for diversity tracking (not hardcoded 3)
+                    let params = self.consensus.params().await;
                     let mut ball_ids = std::collections::HashMap::new();
                     for axis_phi in &msg.features.phi {
-                        ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(3));
+                        let axis_idx = axis_phi.axis.0 as usize;
+                        let rho = params.rho.get(axis_idx).copied().unwrap_or(2) as usize;
+                        ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
                     }
 
                     self.finality
@@ -2745,8 +2967,9 @@ impl AdicNode {
 
     /// Emit diversity metrics event based on current tips
     async fn emit_diversity_event(&self, tips: &[MessageId]) {
-        use adic_math::ball_id;
         use std::collections::HashSet;
+
+        use adic_math::ball_id;
 
         let params = self.consensus.params().await;
         let mut axes_data = Vec::new();
@@ -3160,7 +3383,7 @@ impl AdicNode {
         let proposer_reputation = self
             .consensus
             .reputation
-            .get_reputation(&self.keypair.public_key())
+            .get_reputation(self.keypair.public_key())
             .await;
 
         // Emit event
@@ -3202,7 +3425,7 @@ impl AdicNode {
         let reputation = self
             .consensus
             .reputation
-            .get_reputation(&self.keypair.public_key())
+            .get_reputation(self.keypair.public_key())
             .await;
 
         // Compute voting credits (w(P) = sqrt(min(R(P), Rmax)))

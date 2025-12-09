@@ -48,9 +48,9 @@ async fn test_bls_signature_collection_workflow() {
     assert_eq!(shares_before.unwrap().len(), 0);
 
     // Step 2: Committee members submit signature shares
-    for i in 0..3 {
+    for (i, sk_share) in sk_shares.iter().enumerate().take(3) {
         let share = signer
-            .sign_share(&sk_shares[i], i, message, dst_tag)
+            .sign_share(sk_share, i, message, dst_tag)
             .expect("Failed to sign share");
 
         let share_msg = GovernanceMessage::SignatureShare {
@@ -217,9 +217,9 @@ async fn test_multiple_concurrent_signature_collections() {
     }
 
     // Add shares to proposal A
-    for i in 0..3 {
+    for (i, sk_share) in sk_shares.iter().enumerate().take(3) {
         let share = signer
-            .sign_share(&sk_shares[i], i, message_a, dst::GOV_RECEIPT)
+            .sign_share(sk_share, i, message_a, dst::GOV_RECEIPT)
             .unwrap();
         protocol
             .handle_message(GovernanceMessage::SignatureShare {
@@ -233,9 +233,9 @@ async fn test_multiple_concurrent_signature_collections() {
     }
 
     // Add shares to proposal B
-    for i in 0..3 {
+    for (i, sk_share) in sk_shares.iter().enumerate().take(3) {
         let share = signer
-            .sign_share(&sk_shares[i], i, message_b, dst::GOV_RECEIPT)
+            .sign_share(sk_share, i, message_b, dst::GOV_RECEIPT)
             .unwrap();
         protocol
             .handle_message(GovernanceMessage::SignatureShare {

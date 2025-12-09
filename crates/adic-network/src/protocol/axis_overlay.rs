@@ -1,11 +1,9 @@
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
+use adic_types::{AxisId, AxisPhi, QpDigits, Result};
 use libp2p::PeerId;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
-
-use adic_types::{AxisId, AxisPhi, QpDigits, Result};
 
 /// Type alias for p-adic ball identifier
 /// A ball is identified by truncating the p-adic expansion to a certain precision

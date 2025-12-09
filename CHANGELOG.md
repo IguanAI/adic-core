@@ -5,6 +5,137 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2025-12-09
+
+### 🔒 Security & Audit Preparation
+
+This release focuses on security hardening and preparation for professional security audit.
+
+### Added
+
+#### **Supply Chain Security**
+- **deny.toml** - Cargo-deny configuration for dependency auditing
+  - Vulnerability scanning with `cargo deny check`
+  - License compliance checking (MIT, Apache-2.0, BSD-3-Clause, ISC, CC0-1.0, Zlib, BSL-1.0, MPL-2.0)
+  - Ban on OpenSSL (prefer rustls)
+  - Supply chain attack prevention via registry/git source restrictions
+
+#### **Fuzz Testing Infrastructure**
+- **adic-consensus/fuzz/** - Fuzz targets for consensus module
+  - `fuzz_admissibility.rs` - Admissibility checker fuzzing
+  - `fuzz_message_validation.rs` - Message validation fuzzing
+- **adic-crypto/fuzz/** - Fuzz targets for cryptographic operations
+  - `fuzz_signature_verification.rs` - Signature verification fuzzing
+
+#### **ZK Proof Verification (PoUW)**
+- **SP1 zkVM Verifier** (`adic-pouw/src/zk/sp1.rs`)
+  - STARK-based proof verification using sp1-sdk v5.2
+  - Lazy-initialized prover client
+  - Public values extraction and verification
+- **Halo2 PLONK Verifier** (`adic-pouw/src/zk/halo2.rs`)
+  - SNARK proof verification using PSE Halo2 v0.3.0
+  - KZG commitment scheme with BN256 curve
+  - Configurable circuit parameters
+
+#### **ML Inference Support (PoUW)**
+- **ONNX Executor** (`adic-pouw/src/ml/onnx_executor.rs`)
+  - ONNX Runtime integration for ML task validation
+  - Input/output tensor handling
+  - Model caching and session management
+
+#### **L1 Anchoring Infrastructure**
+- **Ethereum Anchoring** (`adic-finality/src/l1_anchor/`)
+  - `ethereum.rs` - Ethereum L1 anchor contract interaction
+  - `genesis_anchor.rs` - Genesis block anchoring
+  - `mod.rs` - L1 anchor trait and types
+  - Merkle root commitment to Ethereum for finality proofs
+
+#### **Security Audit Documentation**
+- **docs/THREAT_MODEL.md** - Formal threat model document
+  - Trust boundary diagrams
+  - Attack vectors with mitigations (Eclipse, Storm, Sybil, Serialization DoS)
+  - References to audit test files
+- **docs/ARCHITECTURE.md** - System architecture with trust boundaries
+  - Module dependency diagram
+  - Security layer documentation
+- **AUDIT_CHECKLIST.md** - Pre-audit verification checklist
+  - Sanitizer run instructions (ASan, TSan)
+  - Code quality verification steps
+  - Documentation requirements
+
+#### **New Audit Tests**
+- `eclipse_storm_audit_test.rs` - Network-level attack resistance
+- `serialization_dos_audit_test.rs` - Deserialization limits and safety
+- `sybil_resistance_audit_test.rs` - MRW Sybil attack resistance
+- `deposit_state_audit_test.rs` - Deposit manipulation prevention
+- `energy_descent_audit_test.rs` - Energy descent integrity
+- `finality_dual_audit_test.rs` - Finality verification
+- `per_axis_acyclicity_test.rs` - C1 constraint enforcement
+- `admissibility_fuzz_test.rs` - Property-based testing for admissibility
+
+#### **Enhanced Consensus**
+- **Conflict Detector** (`adic-consensus/src/conflict_detector.rs`) - Cross-axis conflict detection
+- **Per-Axis Clock** (`adic-consensus/src/per_axis_clock.rs`) - Per-axis logical clock tracking
+- **Sybil Slashing** (`adic-governance/src/sybil_slashing.rs`) - Slashing for Sybil behavior
+
+#### **MRW Enhancements**
+- **Random Walk Engine** (`adic-mrw/src/random_walk.rs`) - True multi-step Markov chain random walk
+- **DAG Walker** (`adic-mrw/src/walker.rs`) - DAG traversal with transition probabilities
+- **Diversity Merge Test** (`diversity_merge_test.rs`) - Diversity constraint verification
+
+#### **Network Enhancements**
+- **Bootstrap Attestation** (`adic-network/src/protocol/bootstrap_attestation.rs`) - Bootstrap node attestation protocol
+
+### Changed
+
+#### **Cryptographic Module Cleanup**
+- **Removed speculative crypto modules not in papers**:
+  - Deleted `padic_crypto.rs` (825 lines) - speculative p-adic encryption
+  - Deleted `feature_crypto.rs` (458 lines) - ZK feature proofs not in papers
+  - Removed `BallMembershipProof`, `UltrametricAttestation` structs
+- **Simplified ultrametric_security.rs** - Now only C1/C2/C3 constraint validation via direct computation
+- **Crypto is now paper-compliant**: Only Ed25519 signatures and BLS threshold (per Yellow Paper)
+- **Removed legacy-padic-wallet feature** - Wallet v4 (XSalsa20-Poly1305) is the only supported format
+
+#### **Reputation System**
+- **Removed deprecated `good_update()` method** - Migrated to `good_update_def6_1()` per Yellow Paper Definition 6.1
+  - New method signature: `good_update_def6_1(pubkey, finalized_message_weight)`
+  - Formula: R_{t+1} = γR_t + (1−γ) × message_weight
+  - All 30+ call sites migrated across test files
+
+#### **CI/CD Enhancements**
+- Added `cargo deny check` to CI pipeline
+- Enhanced clippy configuration for stricter linting
+
+### Technical Details
+
+- **Files Changed**: 248 files, +15,269 / -4,787 lines
+- **New Crates/Modules**:
+  - `adic-pouw/src/zk/` (SP1, Halo2 verifiers)
+  - `adic-pouw/src/ml/` (ONNX executor)
+  - `adic-finality/src/l1_anchor/` (Ethereum anchoring)
+  - `adic-consensus/fuzz/`, `adic-crypto/fuzz/` (fuzz targets)
+- **New Dependencies**:
+  - `sp1-sdk` v5.2 (optional, feature `zk-sp1`)
+  - `halo2_proofs` v0.3.0 (optional, feature `zk-halo2`)
+  - `halo2curves` v0.6.1 (optional)
+
+### Security
+
+- **Serialization DoS Prevention**: Size-limited deserializers for network messages
+  - MAX_PARENTS: 100 per message
+  - MAX_PAYLOAD_SIZE: 1MB
+- **Fuzz Testing**: Expanded from 4 to 9+ fuzz targets
+- **Supply Chain**: cargo-deny enforced in CI
+
+### Documentation
+
+- **docs/THREAT_MODEL.md** - Consolidated from 8 audit test files
+- **docs/ARCHITECTURE.md** - Trust boundary diagrams
+- **docs/L1_ANCHORING_DESIGN.md** - L1 anchor specification
+- **docs/ZK_BACKEND_COMPARISON.md** - SP1 vs Halo2 analysis
+- **docs/DIVERSITY_MERGE_IMPLEMENTATION.md** - MRW diversity algorithm
+
 ## [0.3.1] - 2025-10-24
 
 ### Added

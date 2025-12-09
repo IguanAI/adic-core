@@ -1,15 +1,18 @@
-use crate::error::{PoUWError, Result};
-use crate::types::{
-    Hash, RewardDistribution, RewardType, SlashingEvent, SlashingReason, TaskId, VestingSchedule,
-};
-use adic_app_common::escrow::EscrowManager;
-use adic_app_common::LockId;
+use std::{collections::HashMap, sync::Arc};
+
+use adic_app_common::{escrow::EscrowManager, LockId};
 use adic_economics::types::{AccountAddress, AdicAmount};
 use adic_types::PublicKey;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::info;
+
+use crate::{
+    error::{PoUWError, Result},
+    types::{
+        Hash, RewardDistribution, RewardType, SlashingEvent, SlashingReason, TaskId,
+        VestingSchedule,
+    },
+};
 
 /// Manages reward distribution and collateral slashing for PoUW
 pub struct RewardManager {
@@ -318,9 +321,9 @@ pub struct RewardStats {
 
 #[cfg(test)]
 mod tests {
+    use adic_economics::{storage::MemoryStorage, BalanceManager};
+
     use super::*;
-    use adic_economics::storage::MemoryStorage;
-    use adic_economics::BalanceManager;
 
     #[tokio::test]
     async fn test_reward_distribution() {

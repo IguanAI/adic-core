@@ -163,6 +163,7 @@ pub mod dkg_orchestrator;
 pub mod error;
 pub mod executor;
 pub mod input_storage;
+pub mod ml;
 pub mod receipt_validator;
 pub mod reputation;
 pub mod rewards;
@@ -171,6 +172,7 @@ pub mod task_storage;
 pub mod types;
 pub mod validator;
 pub mod worker_selection;
+pub mod zk;
 
 pub use bls_coordinator::{
     BLSCoordinator, BLSCoordinatorConfig, SigningRequest, SigningRequestId, SigningStatus,
@@ -192,13 +194,16 @@ pub use reputation::{EpochReputationStats, PoUWReputationManager, ReputationConf
 pub use rewards::{RewardConfig, RewardManager, RewardStats};
 pub use task_manager::{TaskManager, TaskManagerConfig};
 pub use types::*;
-pub use validator::{
-    ResultValidator, ValidationStats, ValidationVote, ValidatorConfig, ZKProofVerifier,
-};
-
 // Only export PlaceholderZKVerifier in tests or when dev-placeholders feature is enabled
 #[cfg(any(test, feature = "dev-placeholders"))]
 pub use validator::PlaceholderZKVerifier;
+pub use validator::{
+    ResultValidator, ValidationStats, ValidationVote, ValidatorConfig, ZKProofVerifier,
+};
 pub use worker_selection::{
     EligibleWorker, WorkerPerformance, WorkerSelectionConfig, WorkerSelector,
+};
+pub use zk::{
+    create_verifier, PoUWProof, PoUWPublicInputs, VerificationResult, ZKProofSystem, ZKVerifier,
+    ZKVerifierConfig,
 };

@@ -1,7 +1,11 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
+use adic_types::MessageId;
+use libp2p::PeerId;
 use prometheus::{
     register_counter, register_counter_vec, register_gauge, register_gauge_vec,
     register_histogram_vec, Counter, CounterVec, Encoder, Gauge, GaugeVec, HistogramVec,
@@ -9,9 +13,6 @@ use prometheus::{
 };
 use tokio::sync::RwLock;
 use tracing::debug;
-
-use adic_types::MessageId;
-use libp2p::PeerId;
 
 pub struct NetworkMetrics {
     // Message metrics
@@ -60,73 +61,78 @@ impl Default for NetworkMetrics {
 impl NetworkMetrics {
     pub fn new() -> Self {
         let messages_sent =
-            register_counter!("adic_messages_sent_total", "Total number of messages sent").unwrap();
+            register_counter!("adic_messages_sent_total", "Total number of messages sent")
+                .expect("failed to register metric: adic_messages_sent_total");
 
         let messages_received = register_counter!(
             "adic_messages_received_total",
             "Total number of messages received"
         )
-        .unwrap();
+        .expect("failed to register metric: adic_messages_received_total");
 
         let messages_by_type =
-            register_counter_vec!("adic_messages_by_type", "Messages by type", &["type"]).unwrap();
+            register_counter_vec!("adic_messages_by_type", "Messages by type", &["type"])
+                .expect("failed to register metric: adic_messages_by_type");
 
         let message_latency = register_histogram_vec!(
             "adic_message_latency_seconds",
             "Message propagation latency",
             &["type"]
         )
-        .unwrap();
+        .expect("failed to register metric: adic_message_latency_seconds");
 
-        let peer_count = register_gauge!("adic_peer_count", "Total number of known peers").unwrap();
+        let peer_count = register_gauge!("adic_peer_count", "Total number of known peers")
+            .expect("failed to register metric: adic_peer_count");
 
-        let connected_peers =
-            register_gauge!("adic_connected_peers", "Number of connected peers").unwrap();
+        let connected_peers = register_gauge!("adic_connected_peers", "Number of connected peers")
+            .expect("failed to register metric: adic_connected_peers");
 
         let peer_bandwidth = register_gauge_vec!(
             "adic_peer_bandwidth_mbps",
             "Peer bandwidth in Mbps",
             &["peer", "direction"]
         )
-        .unwrap();
+        .expect("failed to register metric: adic_peer_bandwidth_mbps");
 
         let peer_latency = register_histogram_vec!(
             "adic_peer_latency_ms",
             "Peer latency in milliseconds",
             &["peer"]
         )
-        .unwrap();
+        .expect("failed to register metric: adic_peer_latency_ms");
 
-        let bytes_sent = register_counter!("adic_bytes_sent_total", "Total bytes sent").unwrap();
+        let bytes_sent = register_counter!("adic_bytes_sent_total", "Total bytes sent")
+            .expect("failed to register metric: adic_bytes_sent_total");
 
-        let bytes_received =
-            register_counter!("adic_bytes_received_total", "Total bytes received").unwrap();
+        let bytes_received = register_counter!("adic_bytes_received_total", "Total bytes received")
+            .expect("failed to register metric: adic_bytes_received_total");
 
         let active_connections =
-            register_gauge!("adic_active_connections", "Number of active connections").unwrap();
+            register_gauge!("adic_active_connections", "Number of active connections")
+                .expect("failed to register metric: adic_active_connections");
 
         let connection_duration = register_histogram_vec!(
             "adic_connection_duration_seconds",
             "Connection duration",
             &["peer"]
         )
-        .unwrap();
+        .expect("failed to register metric: adic_connection_duration_seconds");
 
         let gossip_messages = register_counter_vec!(
             "adic_gossip_messages",
             "Gossip protocol messages",
             &["topic", "action"]
         )
-        .unwrap();
+        .expect("failed to register metric: adic_gossip_messages");
 
-        let sync_progress =
-            register_gauge!("adic_sync_progress", "Sync progress percentage").unwrap();
+        let sync_progress = register_gauge!("adic_sync_progress", "Sync progress percentage")
+            .expect("failed to register metric: adic_sync_progress");
 
         let consensus_proposals = register_counter!(
             "adic_consensus_proposals_total",
             "Total consensus proposals"
         )
-        .unwrap();
+        .expect("failed to register metric: adic_consensus_proposals_total");
 
         Self {
             messages_sent,
@@ -260,8 +266,10 @@ impl NetworkMetrics {
         let encoder = TextEncoder::new();
         let metric_families = prometheus::gather();
         let mut buffer = Vec::new();
-        encoder.encode(&metric_families, &mut buffer).unwrap();
-        String::from_utf8(buffer).unwrap()
+        encoder
+            .encode(&metric_families, &mut buffer)
+            .expect("prometheus encoding should never fail for valid metrics");
+        String::from_utf8(buffer).unwrap_or_else(|_| "metrics encoding error".to_string())
     }
 
     pub async fn cleanup_old_data(&self) {

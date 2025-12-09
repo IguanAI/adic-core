@@ -1,6 +1,6 @@
-use super::persistence::PersistenceDiagram;
-use super::simplex::Weight;
 use tracing::{debug, info};
+
+use super::{persistence::PersistenceDiagram, simplex::Weight};
 
 /// Point in a persistence diagram (birth, death)
 pub type Point = (Weight, Weight);
@@ -81,7 +81,7 @@ pub fn bottleneck_distance(diag1: &PersistenceDiagram, diag2: &PersistenceDiagra
     }
 
     // Sort distances for binary search
-    all_distances.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    all_distances.sort_by(|a, b| a.total_cmp(b));
     all_distances.dedup();
 
     // Binary search for minimum epsilon that admits a perfect matching

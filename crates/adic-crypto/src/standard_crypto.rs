@@ -7,6 +7,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use rand::RngCore;
 use thiserror::Error;
 use x25519_dalek::{EphemeralSecret, PublicKey as X25519PublicKey};
+use zeroize::ZeroizeOnDrop;
 
 #[derive(Error, Debug)]
 pub enum CryptoError {
@@ -128,8 +129,10 @@ impl StandardKeyExchange {
 }
 
 /// Ed25519 signature operations
+#[derive(ZeroizeOnDrop)]
 pub struct StandardSigner {
     signing_key: SigningKey,
+    #[zeroize(skip)]
     verifying_key: VerifyingKey,
 }
 

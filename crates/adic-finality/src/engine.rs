@@ -1,16 +1,20 @@
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
+
+use adic_consensus::ConsensusEngine;
+use adic_storage::StorageEngine;
+use adic_types::{AdicParams, MessageId, PublicKey, Result};
+use tokio::sync::{Mutex, RwLock};
+use tracing::{debug, info, warn};
+
 use crate::{
     artifact::{FinalityArtifact, FinalityGate, FinalityParams, FinalityWitness},
     checkpoint::{Checkpoint, F1Metadata, F2Metadata, MerkleTreeBuilder},
     kcore::{KCoreAnalyzer, KCoreResult},
-    ph::{F2Config, F2FinalityChecker, F2Result},
+    ph::{compute_future_cone, CandidateFinalityState, F2Config, F2FinalityChecker, F2Result},
 };
-use adic_consensus::ConsensusEngine;
-use adic_storage::StorageEngine;
-use adic_types::{AdicParams, MessageId, Result};
-use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
-use tokio::sync::{Mutex, RwLock};
-use tracing::{debug, info, warn};
 
 /// Finality timing statistics for governance timelock calculation
 #[derive(Debug, Clone)]
@@ -32,6 +36,22 @@ pub struct FinalityMetrics {
     pub f2_timeout_count: Arc<prometheus::IntCounter>,
     pub f1_fallback_count: Arc<prometheus::IntCounter>,
     pub finality_method_used: Arc<prometheus::IntGauge>,
+}
+
+/// F2 computed metrics for threshold validation
+/// Per Yellow Paper Definition 5.1: F2 must meet k/q/R*/D* thresholds
+#[derive(Debug, Clone)]
+pub struct F2ComputedMetrics {
+    /// Depth of future cone (max path length from root)
+    pub depth: u32,
+    /// Core size (number of messages in future cone)
+    pub core_size: usize,
+    /// Sum of reputation scores of cone proposers
+    pub reputation_sum: f64,
+    /// Distinct p-adic balls per axis (axis index u32 to match FinalityWitness)
+    pub distinct_balls: HashMap<u32, usize>,
+    /// Whether diversity requirement is met
+    pub diversity_ok: bool,
 }
 
 /// Configuration for finality engine
@@ -66,11 +86,11 @@ impl From<&AdicParams> for FinalityConfig {
             check_interval_ms: 1000,
             window_size: 1000,
 
-            // F2 parameters (Phase 0: feature-flagged OFF by default per DESIGN.md §1.2)
-            f2_enabled: false,
-            f2_timeout_ms: 2000,
+            // F2 parameters from AdicParams (Yellow Paper §5 - governable)
+            f2_enabled: true,
+            f2_timeout_ms: params.f2_timeout_ms,
             f1_enabled: true,
-            epsilon: 0.1,
+            epsilon: params.epsilon,
 
             // Checkpoint parameters
             checkpoint_interval: 100, // Create checkpoint every 100 finalized messages
@@ -89,8 +109,8 @@ impl Default for FinalityConfig {
             check_interval_ms: 1000,
             window_size: 1000,
 
-            // F2 defaults (Phase 0: OFF by default per DESIGN.md §1.2)
-            f2_enabled: false,
+            // F2 defaults (enabled by default for v1 production)
+            f2_enabled: true,
             f2_timeout_ms: 2000,
             f1_enabled: true,
             epsilon: 0.1,
@@ -136,6 +156,12 @@ pub struct FinalityEngine {
     pub f2_timeout_count: Option<Arc<prometheus::IntCounter>>,
     pub f1_fallback_count: Option<Arc<prometheus::IntCounter>>,
     pub finality_method_used: Option<Arc<prometheus::IntGauge>>,
+
+    // Per-candidate F2 finality state tracking
+    // Per Yellow Paper Definition 5.1: F2 is checked per-candidate using future cones
+    candidate_states: Arc<RwLock<HashMap<MessageId, CandidateFinalityState>>>,
+    /// Current round number for F2 tracking
+    f2_round: Arc<RwLock<u64>>,
 }
 
 impl FinalityEngine {
@@ -153,16 +179,23 @@ impl FinalityEngine {
             params.rho.clone(),
         );
 
-        // Initialize F2 checker with config
+        // Initialize F2 checker with config using AdicParams for spec compliance
+        // Per Yellow Paper §5: dimension=d, axes from rho dimensions, delta_rounds=Δ
+        // All F2 parameters are now governable via AdicParams
         let f2_config = F2Config {
-            dimension: 3, // d=3 as per paper
-            radius: 5,    // Δ=5 as per paper
-            axis: 0,      // Use axis 0
-            epsilon: config.epsilon,
-            timeout_ms: config.f2_timeout_ms,
-            use_streaming: false, // Batch mode by default for backward compatibility
-            max_betti_d: 2,       // Default stability heuristic (governable)
-            min_persistence: 0.01, // Default noise filtering threshold (governable)
+            dimension: params.d as usize,                 // Use d from AdicParams
+            radius: params.delta as usize,                // Use Δ from AdicParams
+            axes: (0..params.rho.len() as u32).collect(), // All axes from rho
+            rho: params.rho.clone(),                      // Per-axis ball radii
+            epsilon: params.epsilon,                      // From AdicParams (governable)
+            timeout_ms: params.f2_timeout_ms,             // From AdicParams (governable)
+            use_streaming: false,                         // Batch mode by default
+            max_betti_d: params.max_betti_d as usize,     // From AdicParams (governable)
+            min_persistence: params.min_persistence,      // From AdicParams (governable)
+            delta_rounds: params.delta as usize,          // Use Δ from AdicParams
+            use_future_cone: true,                        // Enable spec-compliant mode
+            alpha: params.alpha,                          // Reputation exponent α (governable)
+            beta: params.beta,                            // Age decay exponent β (governable)
         };
         let f2_checker = Arc::new(Mutex::new(F2FinalityChecker::new(f2_config)));
 
@@ -192,6 +225,8 @@ impl FinalityEngine {
             f2_timeout_count: None,
             f1_fallback_count: None,
             finality_method_used: None,
+            candidate_states: Arc::new(RwLock::new(HashMap::new())),
+            f2_round: Arc::new(RwLock::new(0)),
         }
     }
 
@@ -206,19 +241,16 @@ impl FinalityEngine {
         self.finality_method_used = Some(metrics.finality_method_used);
     }
 
-    /// Update finality parameters for hot-reload support
-    /// Note: Only operational params (k, depth, epsilon) are hot-reloadable
-    pub async fn update_params(
-        &self,
-        new_params: &adic_types::AdicParams,
-        f2_max_betti: usize,
-        f2_min_persistence: f64,
-    ) {
-        // Update config
+    /// Update finality parameters with new AdicParams (hot-reload support)
+    /// All F2 parameters are now read from AdicParams for governability (Yellow Paper §5)
+    pub async fn update_params(&self, new_params: &adic_types::AdicParams) {
+        // Update FinalityConfig
         {
             let mut config = self.config.write().await;
             config.k = new_params.k as usize;
             config.min_depth = new_params.depth_star;
+            config.epsilon = new_params.epsilon;
+            config.f2_timeout_ms = new_params.f2_timeout_ms;
         }
 
         // Recreate k-core analyzer with new parameters
@@ -231,25 +263,34 @@ impl FinalityEngine {
             new_params.rho.clone(),
         );
 
-        // Update F2 checker config
+        // Update F2 checker config using AdicParams (all F2 params governable)
         let mut f2_checker = self.f2_checker.lock().await;
         *f2_checker = F2FinalityChecker::new(F2Config {
-            dimension: 3,
-            radius: 5,
-            axis: 0,
-            epsilon: config.epsilon,
-            timeout_ms: config.f2_timeout_ms,
+            dimension: new_params.d as usize,  // Use d from AdicParams
+            radius: new_params.delta as usize, // Use Δ from AdicParams
+            axes: (0..new_params.rho.len() as u32).collect(), // All axes from rho
+            rho: new_params.rho.clone(),       // Per-axis ball radii
+            epsilon: new_params.epsilon,       // From AdicParams (governable)
+            timeout_ms: new_params.f2_timeout_ms, // From AdicParams (governable)
             use_streaming: false,
-            max_betti_d: f2_max_betti,
-            min_persistence: f2_min_persistence,
+            max_betti_d: new_params.max_betti_d as usize, // From AdicParams (governable)
+            min_persistence: new_params.min_persistence,  // From AdicParams (governable)
+            delta_rounds: new_params.delta as usize,      // Use Δ from AdicParams
+            use_future_cone: true,                        // Enable spec-compliant mode
+            alpha: new_params.alpha,                      // Reputation exponent α (governable)
+            beta: new_params.beta,                        // Age decay exponent β (governable)
         });
 
         tracing::info!(
             k = new_params.k,
             depth = new_params.depth_star,
-            f2_max_betti = f2_max_betti,
-            f2_min_persistence = f2_min_persistence,
-            "✅ Finality parameters updated"
+            epsilon = new_params.epsilon,
+            f2_max_betti = new_params.max_betti_d,
+            f2_min_persistence = new_params.min_persistence,
+            f2_timeout_ms = new_params.f2_timeout_ms,
+            alpha = new_params.alpha,
+            beta = new_params.beta,
+            "✅ Finality parameters updated (all F2 params from AdicParams)"
         );
     }
 
@@ -321,8 +362,11 @@ impl FinalityEngine {
         // Try F2 finality first if enabled
         if f2_enabled {
             let f2_start = std::time::Instant::now();
-            match self.try_f2_finality(&pending_list).await {
-                Ok(Some((finalized_msgs, h3_stable, h2_bottleneck, confidence))) => {
+
+            // Per-candidate future-cone mode (Yellow Paper Definition 5.1 compliant)
+            // Per Yellow Paper Definition 5.1: F2 is checked per-candidate using future cones
+            match self.try_f2_finality_per_candidate(&pending_list).await {
+                Ok(finalized_candidates) if !finalized_candidates.is_empty() => {
                     // Update metrics - F2 computation time
                     if let Some(ref histogram) = self.f2_computation_time {
                         histogram.observe(f2_start.elapsed().as_secs_f64());
@@ -332,14 +376,17 @@ impl FinalityEngine {
                         gauge.set(2);
                     }
 
-                    // F2 succeeded - finalize these messages with witness data
-                    for msg_id in &finalized_msgs {
+                    // Finalize each candidate
+                    for (msg_id, h_d_stable, h_d_minus_1_bottleneck, confidence, metrics) in
+                        finalized_candidates
+                    {
                         self.finalize_message_f2(
-                            *msg_id,
-                            h3_stable,
-                            h2_bottleneck,
+                            msg_id,
+                            h_d_stable,
+                            h_d_minus_1_bottleneck,
                             confidence,
-                            finalized_msgs.len(),
+                            newly_finalized.len() + 1, // Count including this one
+                            metrics,
                         )
                         .await?;
 
@@ -347,8 +394,8 @@ impl FinalityEngine {
                         if let Some(ref counter) = self.finalizations_total {
                             counter.inc();
                         }
+                        newly_finalized.push(msg_id);
                     }
-                    newly_finalized.extend(finalized_msgs);
 
                     // Clean up pending
                     if !newly_finalized.is_empty() {
@@ -356,35 +403,21 @@ impl FinalityEngine {
                         pending.retain(|id| !newly_finalized.contains(id));
                     }
 
-                    return Ok(newly_finalized);
+                    // Don't return early - continue with F1 for remaining candidates
+                    // This allows hybrid F1+F2 finality
                 }
-                Ok(None) => {
-                    // F2 returned Pending or not enough data - fall through to F1
+                Ok(_) => {
+                    // No candidates finalized via F2 - fall through to F1
                     debug!(
                         f1_enabled = f1_enabled,
-                        "🔄 F2 finality not achieved, falling back to F1"
+                        "🔄 F2 per-candidate finality not achieved, falling back to F1"
                     );
-                    // Update metrics - F1 fallback
-                    if let Some(ref counter) = self.f1_fallback_count {
-                        counter.inc();
-                    }
                 }
                 Err(e) => {
                     warn!(
                         error = %e,
-                        f1_enabled = f1_enabled,
-                        "🔄 F2 check error, falling back to F1"
+                        "🔄 F2 per-candidate check error, falling back to F1"
                     );
-                    // Check if it's a timeout error
-                    if e.to_string().contains("timeout") || e.to_string().contains("Timeout") {
-                        if let Some(ref counter) = self.f2_timeout_count {
-                            counter.inc();
-                        }
-                    }
-                    // Update metrics - F1 fallback
-                    if let Some(ref counter) = self.f1_fallback_count {
-                        counter.inc();
-                    }
                 }
             }
         }
@@ -439,7 +472,7 @@ impl FinalityEngine {
                         // Update epoch tracking with finalized depth
                         self.update_finalized_depth(result.depth).await;
 
-                        // Trigger consensus updates for finality
+                        // Trigger consensus updates for finality (Yellow Paper §6.1, §6.2)
                         if let Some(proposer) = self.consensus.deposits.get_proposer(&msg_id).await
                         {
                             self.consensus.deposits.refund(&msg_id).await?;
@@ -447,9 +480,30 @@ impl FinalityEngine {
                                 artifact.witness.distinct_balls.values().sum::<usize>() as f64;
                             let depth = artifact.witness.depth;
 
+                            // Get active peers for overlap calculation (Yellow Paper §6.2)
+                            let active_peers = self.get_active_peers().await;
+
+                            // Record approval BEFORE reputation update for overlap penalty calculation
+                            // Per Yellow Paper Definition 6.1: track approvals for Sybil detection
                             self.consensus
                                 .reputation
-                                .good_update(&proposer, diversity, depth)
+                                .record_approval(&proposer, msg_id)
+                                .await;
+
+                            // Use full reputation update with derived η and overlap penalty
+                            // Per Yellow Paper §6.2: R_{t+1} = γR_t + (1−γ)(good − bad)
+                            let params = self.consensus.params().await;
+                            self.consensus
+                                .reputation
+                                .update_reputation_with_params(
+                                    &proposer,
+                                    1,
+                                    diversity,
+                                    depth,
+                                    &active_peers,
+                                    params.q,
+                                    &params.rho,
+                                )
                                 .await;
                         }
 
@@ -491,120 +545,362 @@ impl FinalityEngine {
             pending.retain(|id| !newly_finalized.contains(id));
         }
 
+        // Check for resolved conflicts and apply economic consequences
+        // Per Yellow Paper Conjecture 4.1: conflicts resolve to unique winner, losers are slashed
+        let resolved_winners = self.check_conflict_resolutions().await?;
+        newly_finalized.extend(resolved_winners);
+
         Ok(newly_finalized)
     }
 
-    /// Try F2 (topological) finality check
-    /// Returns Ok(Some(messages)) if finalized, Ok(None) if pending, Err on failure
-    async fn try_f2_finality(
-        &self,
-        pending: &[MessageId],
-    ) -> Result<Option<(Vec<MessageId>, bool, f64, f64)>> {
-        if pending.is_empty() {
-            debug!("F2 check skipped: no pending messages");
-            return Ok(None);
-        }
+    /// Check for resolved conflicts and apply economic consequences
+    /// Per Yellow Paper Conjecture 4.1: conflicts resolve via energy descent
+    /// - Winner is finalized (if not already)
+    /// - Losers have deposits slashed
+    /// - Losers get reputation penalty (bad_update)
+    async fn check_conflict_resolutions(&self) -> Result<Vec<MessageId>> {
+        let mut resolved_winners = Vec::new();
 
-        debug!(num_pending = pending.len(), "Attempting F2 finality check");
+        // Get all tracked conflicts from energy descent tracker
+        let all_conflicts = self.consensus.energy_tracker.get_all_conflicts().await;
 
-        // Fetch messages from storage
-        let mut messages = Vec::new();
-        for msg_id in pending {
-            match self.storage.get_message(msg_id).await {
-                Ok(Some(msg)) => messages.push(msg),
-                Ok(None) => {
-                    warn!(
-                        message_id = ?msg_id,
-                        "Message not found in storage during F2 check"
+        for (conflict_id, _conflict_state) in all_conflicts {
+            // Check if this conflict is resolved (energy below threshold + descending)
+            if !self
+                .consensus
+                .energy_tracker
+                .is_resolved(&conflict_id)
+                .await
+            {
+                continue;
+            }
+
+            // Get the winner
+            let winner_id = match self.consensus.energy_tracker.get_winner(&conflict_id).await {
+                Some(id) => id,
+                None => continue,
+            };
+
+            // Get losing branch members
+            let losers = self
+                .consensus
+                .energy_tracker
+                .get_losing_branches(&conflict_id)
+                .await;
+
+            if losers.is_empty() {
+                continue; // No losers means nothing to slash
+            }
+
+            info!(
+                conflict_id = ?conflict_id,
+                winner = %winner_id,
+                loser_count = losers.len(),
+                "⚡ Resolving conflict - slashing losing branches"
+            );
+
+            // Slash losing branch deposits and apply reputation penalty
+            for loser_id in &losers {
+                // Get proposer of the losing message
+                if let Some(proposer) = self.consensus.deposits.get_proposer(loser_id).await {
+                    // Slash their deposit
+                    // Note: slash() may fail if already slashed, which is ok
+                    if let Err(e) = self
+                        .consensus
+                        .deposits
+                        .slash(loser_id, "Conflict resolution: losing branch")
+                        .await
+                    {
+                        debug!(
+                            loser_id = %loser_id,
+                            error = %e,
+                            "Failed to slash deposit (may already be slashed)"
+                        );
+                    }
+
+                    // Apply reputation penalty (bad update with conflict penalty weight)
+                    // Per Yellow Paper §6: bad(x) includes conflict penalties
+                    self.consensus
+                        .reputation
+                        .bad_update(&proposer, 1.0) // Full penalty for conflict loss
+                        .await;
+
+                    debug!(
+                        loser_id = %loser_id,
+                        proposer = ?proposer,
+                        "🔴 Slashed deposit and penalized reputation for conflict loser"
                     );
-                    continue;
                 }
-                Err(e) => {
-                    warn!(
-                        message_id = ?msg_id,
-                        error = %e,
-                        "Failed to fetch message for F2 check"
+            }
+
+            // Winner proceeds to finality if not already finalized
+            if !self.is_finalized(&winner_id).await {
+                // Add winner to pending for finality processing
+                let mut pending = self.pending.write().await;
+                if !pending.contains(&winner_id) {
+                    pending.push_back(winner_id);
+                    resolved_winners.push(winner_id);
+                    info!(
+                        winner_id = %winner_id,
+                        conflict_id = ?conflict_id,
+                        "✅ Conflict winner queued for finality"
                     );
-                    continue;
                 }
             }
         }
 
-        if messages.is_empty() {
-            warn!("F2 check aborted: no messages could be fetched from storage");
-            return Ok(None);
+        Ok(resolved_winners)
+    }
+
+    /// Try F2 finality per-candidate using future cones
+    ///
+    /// Per Yellow Paper Definition 5.1 (F2):
+    /// For each pending candidate, compute its future cone and check PH stabilization
+    /// within that cone. This is the spec-compliant approach.
+    ///
+    /// Returns tuples of (msg_id, h_d_stable, h_d_minus_1_bottleneck, confidence, metrics)
+    async fn try_f2_finality_per_candidate(
+        &self,
+        pending: &[MessageId],
+    ) -> Result<Vec<(MessageId, bool, f64, f64, F2ComputedMetrics)>> {
+        if pending.is_empty() {
+            return Ok(Vec::new());
         }
 
-        // Run F2 check
-        let mut checker = self.f2_checker.lock().await;
-        let result = checker.check_finality(&messages);
+        // Increment F2 round counter
+        let current_round = {
+            let mut round = self.f2_round.write().await;
+            *round += 1;
+            *round
+        };
 
-        match result {
-            F2Result::Final {
-                h_d_stable,
-                h_d_minus_1_bottleneck,
-                confidence,
-                finalized_messages,
-                elapsed_ms,
-            } => {
-                // Record F2 timing metric
-                let f2_duration = std::time::Duration::from_millis(elapsed_ms);
-                {
-                    let mut metrics = self.f2_timing_metrics.write().await;
-                    metrics.push_back(f2_duration);
-                    // Trim to window size
-                    while metrics.len() > self.metrics_window_size {
-                        metrics.pop_front();
-                    }
+        let mut finalized = Vec::new();
+
+        // Get reputations for weighting (extract f64 values from ReputationScore)
+        let reputation_scores = self.consensus.reputation.get_all_scores().await;
+        let reputations: HashMap<adic_types::PublicKey, f64> = reputation_scores
+            .into_iter()
+            .map(|(pk, score)| (pk, score.value))
+            .collect();
+
+        // Process each pending candidate
+        for &candidate_id in pending {
+            // Get or create candidate state
+            let mut states = self.candidate_states.write().await;
+            let state = states
+                .entry(candidate_id)
+                .or_insert_with(|| CandidateFinalityState::new(candidate_id, current_round));
+
+            // Compute or update future cone
+            let storage = &self.storage;
+            let future_cone = if let Some(ref mut cached_cone) = state.cached_future_cone {
+                // Incrementally update existing cone
+                let get_children = |msg_id: MessageId| {
+                    let storage = storage.clone();
+                    async move { storage.get_children(&msg_id).await.unwrap_or_default() }
+                };
+                crate::ph::update_future_cone(cached_cone, get_children).await;
+                cached_cone.clone()
+            } else {
+                // Compute fresh future cone
+                let get_children = |msg_id: MessageId| {
+                    let storage = storage.clone();
+                    async move { storage.get_children(&msg_id).await.unwrap_or_default() }
+                };
+                let cone = compute_future_cone(candidate_id, get_children).await;
+                state.cached_future_cone = Some(cone.clone());
+                cone
+            };
+
+            // Fetch the candidate message itself (needed for approval-based complex)
+            let candidate_msg = match storage.get_message(&candidate_id).await {
+                Ok(Some(msg)) => msg,
+                _ => {
+                    debug!(
+                        candidate = %candidate_id,
+                        "Could not fetch candidate message, skipping"
+                    );
+                    continue;
                 }
+            };
 
-                info!(
-                    num_finalized = finalized_messages.len(),
-                    h_d_stable = h_d_stable,
-                    h_d_minus_1_bottleneck = format!("{:.6}", h_d_minus_1_bottleneck),
-                    confidence = format!("{:.4}", confidence),
-                    elapsed_ms = elapsed_ms,
-                    "✅ F2 topological finality achieved"
-                );
-                Ok(Some((
-                    finalized_messages,
+            // Fetch messages in the future cone
+            let mut cone_messages = Vec::new();
+            for msg_id in &future_cone {
+                if let Ok(Some(msg)) = storage.get_message(msg_id).await {
+                    cone_messages.push(msg);
+                }
+            }
+
+            if cone_messages.is_empty() {
+                continue;
+            }
+
+            // Check F2 finality for this candidate using approval hyperedges (Yellow Paper §5)
+            let mut checker = self.f2_checker.lock().await;
+            let result = checker.check_candidate_finality(
+                &candidate_msg,
+                state,
+                &cone_messages,
+                &reputations,
+                current_round,
+            );
+
+            match result {
+                F2Result::Final {
                     h_d_stable,
                     h_d_minus_1_bottleneck,
                     confidence,
-                )))
-            }
-            F2Result::Timeout {
-                elapsed_ms,
-                partial_bottleneck,
-            } => {
-                warn!(
-                    elapsed_ms = elapsed_ms,
-                    partial_bottleneck = ?partial_bottleneck,
-                    "⏱️ F2 computation timed out, will fall back to F1"
-                );
-                Ok(None)
-            }
-            F2Result::Pending {
-                reason,
-                h_d_stable,
-                h_d_minus_1_distance,
-            } => {
-                debug!(
-                    reason = reason,
-                    h_d_stable = h_d_stable,
-                    h_d_minus_1_distance = ?h_d_minus_1_distance,
-                    "F2 pending: conditions not yet met"
-                );
-                Ok(None)
-            }
-            F2Result::Error { message } => {
-                warn!(error = message, "❌ F2 computation error");
-                Err(adic_types::AdicError::HomologyError(message))
+                    ..
+                } => {
+                    // F2 topological check passed - homology has stabilized
+                    // Per Yellow Paper Definition 5.1: F2 is SUFFICIENT for finality
+                    // (F2 is an ALTERNATIVE to F1, not an additional gate)
+                    // We compute metrics for the attestation/witness only, NOT for gating
+                    let config = self.config.read().await;
+                    let params = self.consensus.params().await;
+
+                    // Compute depth: max path length in future cone (for attestation)
+                    let depth = self.compute_f2_depth(candidate_id, &future_cone).await;
+
+                    // Compute diversity: distinct p-adic balls per axis (for attestation)
+                    let distinct_balls =
+                        self.compute_f2_diversity(&cone_messages, &params.rho).await;
+
+                    // Compute reputation sum from cone proposers (for attestation)
+                    let reputation_sum: f64 = cone_messages
+                        .iter()
+                        .filter_map(|msg| reputations.get(&msg.proposer_pk))
+                        .sum();
+
+                    let core_size = future_cone.len();
+                    let diversity_ok = distinct_balls
+                        .values()
+                        .all(|&count| count >= config.min_diversity);
+
+                    let metrics = F2ComputedMetrics {
+                        depth,
+                        core_size,
+                        reputation_sum,
+                        distinct_balls,
+                        diversity_ok,
+                    };
+
+                    info!(
+                        candidate = %candidate_id,
+                        cone_size = core_size,
+                        depth = depth,
+                        confidence = format!("{:.4}", confidence),
+                        "✅ F2 per-candidate finality achieved (homology stabilized)"
+                    );
+                    finalized.push((
+                        candidate_id,
+                        h_d_stable,
+                        h_d_minus_1_bottleneck,
+                        confidence,
+                        metrics,
+                    ));
+                }
+                F2Result::Pending { reason, .. } => {
+                    debug!(
+                        candidate = %candidate_id,
+                        reason = reason,
+                        "F2 per-candidate pending"
+                    );
+                }
+                F2Result::Timeout { elapsed_ms, .. } => {
+                    warn!(
+                        candidate = %candidate_id,
+                        elapsed_ms = elapsed_ms,
+                        "F2 per-candidate timeout"
+                    );
+                }
+                F2Result::Error { message } => {
+                    warn!(
+                        candidate = %candidate_id,
+                        error = message,
+                        "F2 per-candidate error"
+                    );
+                }
             }
         }
+
+        // Clean up finalized candidates from state tracking
+        if !finalized.is_empty() {
+            let mut states = self.candidate_states.write().await;
+            for (msg_id, _, _, _, _) in &finalized {
+                states.remove(msg_id);
+            }
+        }
+
+        Ok(finalized)
+    }
+
+    /// Compute depth of future cone (max path length from root)
+    async fn compute_f2_depth(
+        &self,
+        root: MessageId,
+        future_cone: &std::collections::HashSet<MessageId>,
+    ) -> u32 {
+        if future_cone.is_empty() {
+            return 0;
+        }
+
+        // BFS to find longest path from root
+        let mut max_depth = 0u32;
+        let mut queue = VecDeque::new();
+        let mut depths: HashMap<MessageId, u32> = HashMap::new();
+
+        queue.push_back(root);
+        depths.insert(root, 0);
+
+        while let Some(current) = queue.pop_front() {
+            let current_depth = *depths.get(&current).unwrap_or(&0);
+
+            if let Ok(children) = self.storage.get_children(&current).await {
+                for child in children {
+                    if future_cone.contains(&child) && !depths.contains_key(&child) {
+                        let child_depth = current_depth + 1;
+                        depths.insert(child, child_depth);
+                        max_depth = max_depth.max(child_depth);
+                        queue.push_back(child);
+                    }
+                }
+            }
+        }
+
+        max_depth
+    }
+
+    /// Compute diversity (distinct p-adic balls per axis) from cone messages
+    async fn compute_f2_diversity(
+        &self,
+        cone_messages: &[adic_types::AdicMessage],
+        rho: &[u32],
+    ) -> HashMap<u32, usize> {
+        let mut distinct_balls: HashMap<u32, std::collections::HashSet<Vec<u8>>> = HashMap::new();
+
+        for msg in cone_messages {
+            for (axis_idx, axis_phi) in msg.features.phi.iter().enumerate() {
+                let radius = rho.get(axis_idx).copied().unwrap_or(0) as usize;
+                let ball_id = axis_phi.qp_digits.ball_id(radius);
+
+                distinct_balls
+                    .entry(axis_idx as u32)
+                    .or_default()
+                    .insert(ball_id);
+            }
+        }
+
+        // Convert to count per axis
+        distinct_balls
+            .into_iter()
+            .map(|(axis, balls)| (axis, balls.len()))
+            .collect()
     }
 
     /// Finalize a message via F2 method with witness data
+    /// Per Yellow Paper Definition 5.1: F2 finalization requires validated metrics
     async fn finalize_message_f2(
         &self,
         msg_id: MessageId,
@@ -612,22 +908,29 @@ impl FinalityEngine {
         h2_bottleneck_distance: f64,
         confidence: f64,
         num_finalized: usize,
+        metrics: F2ComputedMetrics,
     ) -> Result<()> {
         // Read config once
         let config = self.config.read().await;
 
+        // Compute diversity before metrics is consumed (for reputation update below)
+        // Per Definition 6.1: diversity = sum of distinct balls per axis
+        let diversity = metrics.distinct_balls.values().sum::<usize>() as f64;
+        let depth = metrics.depth;
+
         // Create artifact with F2-specific witness data
+        // Per Yellow Paper Definition 5.1: include computed metrics (not hardcoded)
         let artifact = FinalityArtifact {
             intent_id: msg_id,
             gate: FinalityGate::F2PersistentHomology,
             witness: FinalityWitness {
-                // F1 fields (not applicable for F2)
-                kcore_root: None,
-                depth: 3, // d=3 from paper
-                diversity_ok: true,
-                distinct_balls: HashMap::new(),
-                core_size: 0,
-                reputation_sum: 0.0,
+                // Common fields - populated from computed metrics
+                kcore_root: None, // F2 uses future cone, not k-core
+                depth: metrics.depth,
+                diversity_ok: metrics.diversity_ok,
+                distinct_balls: metrics.distinct_balls,
+                core_size: metrics.core_size,
+                reputation_sum: metrics.reputation_sum,
                 // F2 witness data
                 h3_stable: Some(h3_stable),
                 h2_bottleneck_distance: Some(h2_bottleneck_distance),
@@ -644,18 +947,37 @@ impl FinalityEngine {
             timestamp: chrono::Utc::now().timestamp(),
         };
 
-        // Update epoch tracking
-        // F2 finalization implies messages have reached at least min_depth (D*)
-        // since F2 is stricter than F1
-        self.update_finalized_depth(config.min_depth).await;
+        // Update epoch tracking with actual computed depth
+        self.update_finalized_depth(metrics.depth).await;
 
-        // Trigger consensus updates
+        // Trigger consensus updates (Yellow Paper §6.1, §6.2)
         if let Some(proposer) = self.consensus.deposits.get_proposer(&msg_id).await {
             self.consensus.deposits.refund(&msg_id).await?;
-            // For F2, use topology-based rewards
+            // Get active peers for overlap calculation (Yellow Paper §6.2)
+            let active_peers = self.get_active_peers().await;
+
+            // Record approval BEFORE reputation update for overlap penalty calculation
+            // Per Yellow Paper Definition 6.1: track approvals for Sybil detection
             self.consensus
                 .reputation
-                .good_update(&proposer, 1.0, 3)
+                .record_approval(&proposer, msg_id)
+                .await;
+
+            // For F2, use topology-based rewards with derived η and overlap penalty
+            // Per Yellow Paper §6.2: R_{t+1} = γR_t + (1−γ)(good − bad)
+            // Per Definition 6.1: good credits finalized approvals with diversity/depth weighting
+            let params = self.consensus.params().await;
+            self.consensus
+                .reputation
+                .update_reputation_with_params(
+                    &proposer,
+                    1,
+                    diversity, // Use computed diversity (sum of distinct balls per axis)
+                    depth,     // Use computed depth from future cone
+                    &active_peers,
+                    params.q,
+                    &params.rho,
+                )
                 .await;
         }
 
@@ -743,6 +1065,11 @@ impl FinalityEngine {
         }
     }
 
+    /// Get current finality configuration
+    pub async fn get_finality_config(&self) -> FinalityConfig {
+        self.config.read().await.clone()
+    }
+
     /// Get current epoch number based on finalized depth
     ///
     /// Per PoUW II §3: Epochs are delimited by finalized depth-D windows
@@ -806,6 +1133,39 @@ impl FinalityEngine {
 
             *max_depth = depth;
         }
+    }
+
+    /// Get active peers for overlap calculation (Yellow Paper §6.2)
+    /// Returns validators with reputation > 0.1, combining:
+    /// 1. Proposers of messages in the pending window
+    /// 2. All validators with non-trivial reputation (fallback for empty pending)
+    async fn get_active_peers(&self) -> Vec<PublicKey> {
+        let mut active_peers = Vec::new();
+
+        // First try to get proposers from pending window (current activity)
+        {
+            let pending = self.pending.read().await;
+            for msg_id in pending.iter() {
+                if let Some(proposer) = self.consensus.deposits.get_proposer(msg_id).await {
+                    if !active_peers.contains(&proposer) {
+                        active_peers.push(proposer);
+                    }
+                }
+            }
+        }
+
+        // If pending is empty, fall back to all validators with reputation > 0.1
+        // This ensures overlap calculation has meaningful peers
+        if active_peers.is_empty() {
+            let all_scores = self.consensus.reputation.get_all_scores().await;
+            for (pubkey, score) in all_scores.iter() {
+                if score.value > 0.1 && !active_peers.contains(pubkey) {
+                    active_peers.push(*pubkey);
+                }
+            }
+        }
+
+        active_peers
     }
 
     /// Check k-core finality for a specific message
@@ -914,6 +1274,8 @@ impl Clone for FinalityEngine {
             f2_timeout_count: self.f2_timeout_count.clone(),
             f1_fallback_count: self.f1_fallback_count.clone(),
             finality_method_used: self.finality_method_used.clone(),
+            candidate_states: Arc::clone(&self.candidate_states),
+            f2_round: Arc::clone(&self.f2_round),
         }
     }
 }
@@ -1049,12 +1411,13 @@ pub struct KCoreFinalityResult {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_storage::{store::BackendType, StorageConfig};
     use adic_types::{
         AdicFeatures, AdicMessage, AdicMeta, AdicParams, AxisPhi, PublicKey, QpDigits, Signature,
     };
     use tempfile::tempdir;
+
+    use super::*;
 
     fn make_ball_ids(axis_vals: &[(u32, &[u8])]) -> HashMap<u32, Vec<u8>> {
         axis_vals.iter().map(|(a, v)| (*a, v.to_vec())).collect()
@@ -1098,6 +1461,20 @@ mod tests {
         Arc::new(StorageEngine::new(storage_config).unwrap())
     }
 
+    /// Helper to seed balance for a proposer before deposit escrow (Yellow Paper §6.1)
+    async fn seed_proposer_balance(
+        consensus: &adic_consensus::ConsensusEngine,
+        proposer: &PublicKey,
+    ) {
+        use adic_consensus::{AccountAddress, AdicAmount};
+        let addr = AccountAddress::from_public_key(proposer);
+        consensus
+            .balance_manager()
+            .credit(addr, AdicAmount::from_adic(100.0))
+            .await
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn test_finality_engine_basic_flow() {
         // Configure very permissive thresholds so simple chains can finalize
@@ -1110,7 +1487,7 @@ mod tests {
         };
 
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1194,7 +1571,7 @@ mod tests {
     async fn test_finality_engine_window_management() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1226,7 +1603,7 @@ mod tests {
     async fn test_finality_engine_stats() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1264,7 +1641,7 @@ mod tests {
         };
 
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1282,7 +1659,8 @@ mod tests {
         // Initialize reputation
         consensus.reputation.set_reputation(&proposer, 1.0).await;
 
-        // Escrow deposit for the message
+        // Seed balance and escrow deposit (Yellow Paper §6.1)
+        seed_proposer_balance(&consensus, &proposer).await;
         consensus.deposits.escrow(root_id, proposer).await.unwrap();
 
         // Add message to finality engine
@@ -1334,7 +1712,7 @@ mod tests {
     async fn test_finality_artifact_creation() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1366,7 +1744,7 @@ mod tests {
     async fn test_finality_engine_clone() {
         let params = AdicParams::default();
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1401,7 +1779,7 @@ mod tests {
         };
 
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1473,7 +1851,7 @@ mod tests {
         };
 
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1568,7 +1946,7 @@ mod tests {
         };
 
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1633,7 +2011,7 @@ mod tests {
         };
 
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1687,7 +2065,7 @@ mod tests {
         };
 
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));
@@ -1735,7 +2113,7 @@ mod tests {
         };
 
         let storage = create_test_storage();
-        let consensus = Arc::new(adic_consensus::ConsensusEngine::new(
+        let consensus = Arc::new(adic_consensus::ConsensusEngine::new_standalone(
             params.clone(),
             storage.clone(),
         ));

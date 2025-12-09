@@ -3,9 +3,10 @@
 //! Provides TLS certificate validation, certificate pinning, and request signing
 //! for secure communication with external services.
 
+use std::collections::HashSet;
+
 use ed25519_dalek::{Signature as DalekSignature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use tracing::{debug, warn};
 
 /// Certificate fingerprint (SHA-256 hash of DER-encoded certificate)

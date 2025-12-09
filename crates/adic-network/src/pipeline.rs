@@ -1,14 +1,17 @@
-use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use tokio::sync::{mpsc, RwLock, Semaphore};
-use tokio::time::interval;
-use tracing::{debug, info};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use adic_types::{AdicError, AdicMessage, MessageId, Result};
 // Import verify_signature when available
 use libp2p::PeerId;
+use tokio::{
+    sync::{mpsc, RwLock, Semaphore},
+    time::interval,
+};
+use tracing::{debug, info};
 
 #[derive(Debug, Clone)]
 pub struct PipelineConfig {
@@ -327,7 +330,7 @@ impl MessagePipeline {
                 .clone()
                 .acquire_owned()
                 .await
-                .unwrap();
+                .expect("validation semaphore should not be closed");
             let validator = validator.clone();
 
             handles.push(tokio::spawn(async move {
@@ -386,7 +389,7 @@ impl MessagePipeline {
                 .clone()
                 .acquire_owned()
                 .await
-                .unwrap();
+                .expect("validation semaphore should not be closed");
 
             handles.push(tokio::spawn(async move {
                 // Full cryptographic signature verification using Ed25519
@@ -539,8 +542,9 @@ impl MessagePipeline {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, ConflictId, PublicKey};
+
+    use super::*;
 
     #[tokio::test]
     async fn test_rate_limiter() {

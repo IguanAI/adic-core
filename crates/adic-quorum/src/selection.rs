@@ -1,13 +1,14 @@
+use std::{collections::HashSet, sync::Arc};
+
+use adic_consensus::ReputationTracker;
+use adic_types::PublicKey;
+use adic_vrf::VRFService;
+use tracing::{debug, info};
+
 use crate::{
     diversity::{enforce_diversity_caps, DiversityCaps},
     QuorumConfig, QuorumError, QuorumMember, QuorumResult, Result,
 };
-use adic_consensus::ReputationTracker;
-use adic_types::PublicKey;
-use adic_vrf::VRFService;
-use std::collections::HashSet;
-use std::sync::Arc;
-use tracing::{debug, info};
 
 /// Node information for quorum selection
 #[derive(Debug, Clone)]
@@ -208,10 +209,11 @@ impl QuorumSelector {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMessage, AdicMeta};
     use adic_vrf::{VRFCommit, VRFConfig, VRFOpen};
     use chrono::Utc;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_quorum_selection() {
@@ -270,7 +272,7 @@ mod tests {
             .expect("quorum selection should succeed");
 
         // Basic invariants
-        assert!(result.members.len() > 0);
+        assert!(!result.members.is_empty());
         assert!(result.members.len() <= config.total_size);
         assert_eq!(result.axes_coverage.len(), config.num_axes);
 

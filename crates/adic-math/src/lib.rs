@@ -10,8 +10,9 @@ pub use valuation::PadicValuation;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::features::QpDigits;
+
+    use super::*;
 
     #[test]
     fn test_vp_basic() {

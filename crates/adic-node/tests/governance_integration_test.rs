@@ -8,10 +8,11 @@
 //! 5. Timelock and enactment
 //! 6. Treasury grant execution
 
+use std::sync::Arc;
+
 use adic_governance::LifecycleConfig;
 use adic_node::{AdicNode, NodeConfig};
 use adic_types::PublicKey;
-use std::sync::Arc;
 use tempfile::TempDir;
 
 /// Helper to create a test node with governance enabled
@@ -604,6 +605,14 @@ async fn test_finalize_governance_voting_full_flow() {
     let node = create_test_node_with_governance().await;
 
     let gov_manager = node.governance_manager.as_ref().unwrap();
+
+    // Fund the node wallet so it can submit messages (deposits require balance)
+    let wallet_addr = node.wallet_address();
+    node.economics
+        .balances
+        .credit(wallet_addr, adic_economics::AdicAmount::from_adic(10.0))
+        .await
+        .unwrap();
 
     // Set up proposer
     let proposer_pk = PublicKey::from_bytes([12u8; 32]);

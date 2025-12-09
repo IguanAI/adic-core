@@ -1,8 +1,7 @@
-use crate::config::LoggingConfig;
 use tracing::Level;
-use tracing_subscriber::layer::SubscriberExt;
-use tracing_subscriber::util::SubscriberInitExt;
-use tracing_subscriber::{fmt, EnvFilter};
+use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+
+use crate::config::LoggingConfig;
 
 /// Emoji mappings for different modules and operations
 #[allow(dead_code)]

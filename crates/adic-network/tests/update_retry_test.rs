@@ -1,14 +1,19 @@
 #![allow(dead_code)]
 
-use adic_network::protocol::update::UpdateMessage;
-use adic_network::protocol::update_protocol::{
-    UpdateProtocol, UpdateProtocolConfig, UpdateProtocolEvent,
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+
+use adic_network::protocol::{
+    update::UpdateMessage,
+    update_protocol::{UpdateProtocol, UpdateProtocolConfig, UpdateProtocolEvent},
 };
 use libp2p::PeerId;
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
 
 #[cfg(test)]
 mod retry_tests {

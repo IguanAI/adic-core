@@ -1,19 +1,26 @@
-use crate::progress_display::DownloadProgressBar;
-use crate::update_verifier::UpdateVerifier;
-use adic_network::dns_version::{DnsVersionDiscovery, VersionRecord};
-use adic_network::protocol::update::{constants, UpdateState, VersionInfo};
-use adic_network::NetworkEngine;
+use std::{
+    collections::HashMap,
+    fs,
+    io::{self, IsTerminal, Write},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use adic_network::{
+    dns_version::{DnsVersionDiscovery, VersionRecord},
+    protocol::update::{constants, UpdateState, VersionInfo},
+    NetworkEngine,
+};
 use anyhow::{anyhow, Result};
 use libp2p::PeerId;
-use std::collections::HashMap;
-use std::fs;
-use std::io::{self, IsTerminal, Write};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-use tokio::sync::RwLock;
-use tokio::time::{interval, sleep};
+use tokio::{
+    sync::RwLock,
+    time::{interval, sleep},
+};
 use tracing::{debug, error, info, warn};
+
+use crate::{progress_display::DownloadProgressBar, update_verifier::UpdateVerifier};
 
 /// Simple tracker for chunk downloads
 struct ChunkTracker {
@@ -757,7 +764,8 @@ impl UpdateManager {
     fn clone_for_task(&self) -> Self {
         Self {
             current_version: self.current_version.clone(),
-            dns_discovery: DnsVersionDiscovery::new(self.config.dns_domain.clone()).unwrap(),
+            dns_discovery: DnsVersionDiscovery::new(self.config.dns_domain.clone())
+                .expect("DNS domain from config is valid"),
             state: self.state.clone(),
             network: self.network.clone(),
             data_dir: self.data_dir.clone(),

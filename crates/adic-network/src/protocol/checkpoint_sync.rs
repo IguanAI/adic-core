@@ -1,7 +1,8 @@
+use std::sync::Arc;
+
 use adic_finality::Checkpoint;
 use adic_types::{MessageId, Result};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
 use tracing::{debug, warn};
 
@@ -210,8 +211,9 @@ impl Default for CheckpointSyncStrategy {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_finality::{F1Metadata, F2Metadata};
+
+    use super::*;
 
     fn create_test_checkpoint(height: u64, messages: Vec<MessageId>) -> Checkpoint {
         let f1_meta = F1Metadata::new(3, messages);

@@ -1,14 +1,15 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, RwLock, Semaphore};
-use tracing::{debug, info, warn};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use adic_storage::StorageEngine;
 use adic_types::{AdicError, AdicMessage, MessageId, Result};
 use libp2p::PeerId;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{mpsc, RwLock, Semaphore};
+use tracing::{debug, info, warn};
 
 #[derive(Debug, Clone)]
 pub struct SyncConfig {
@@ -478,10 +479,11 @@ impl SyncProtocol {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
     use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AxisPhi, PublicKey, QpDigits};
     use chrono::Utc;
+
+    use super::*;
 
     fn create_test_storage() -> Arc<StorageEngine> {
         let storage_config = StorageConfig {

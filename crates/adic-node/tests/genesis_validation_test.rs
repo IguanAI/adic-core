@@ -1,5 +1,7 @@
-use adic_node::genesis::{GenesisConfig, GenesisManifest};
-use adic_node::{AdicNode, NodeConfig};
+use adic_node::{
+    genesis::{GenesisConfig, GenesisManifest},
+    AdicNode, NodeConfig,
+};
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -184,8 +186,10 @@ fn test_genesis_manifest_verify() {
 fn test_custom_network_allowed() {
     // Someone creates a custom network (not claiming to be mainnet)
     // This is allowed for private networks, testing, etc.
-    let mut custom_config = GenesisConfig::default();
-    custom_config.chain_id = "my-custom-network".to_string(); // Not "adic-dag-v1"
+    let mut custom_config = GenesisConfig {
+        chain_id: "my-custom-network".to_string(), // Not "adic-dag-v1"
+        ..Default::default()
+    };
     custom_config.allocations[0].1 = 200_000_000; // Custom allocations
 
     // This should SUCCEED - custom networks can have custom genesis
@@ -202,8 +206,10 @@ fn test_custom_network_allowed() {
 fn test_canonical_genesis_requires_correct_chain_id() {
     // Attacker tries to use canonical mainnet genesis but with different chain_id
     // to confuse users into thinking it's mainnet
-    let mut sneaky_config = GenesisConfig::default(); // Default = canonical mainnet
-    sneaky_config.chain_id = "adic-mainnet-v1".to_string(); // Wrong chain_id!
+    let sneaky_config = GenesisConfig {
+        chain_id: "adic-mainnet-v1".to_string(), // Wrong chain_id!
+        ..Default::default()                     // Default = canonical mainnet
+    };
 
     // This should FAIL - if you use canonical genesis, must use correct chain_id
     let result = sneaky_config.verify_with_canonical(true); // true = bootstrap
@@ -225,8 +231,10 @@ fn test_canonical_genesis_requires_correct_chain_id() {
 #[test]
 fn test_bypass_attempt_mainnet_manipulated() {
     // Attacker modifies genesis allocations but keeps mainnet chain_id
-    let mut malicious_config = GenesisConfig::default();
-    malicious_config.chain_id = "adic-dag-v1".to_string(); // Correct mainnet chain_id
+    let mut malicious_config = GenesisConfig {
+        chain_id: "adic-dag-v1".to_string(), // Correct mainnet chain_id
+        ..Default::default()
+    };
     malicious_config.allocations[0].1 = 999_999_999; // Manipulated allocation
 
     // This should FAIL because hash won't match canonical
@@ -250,8 +258,10 @@ fn test_bypass_attempt_mainnet_manipulated() {
 #[test]
 fn test_testnet_allows_custom_genesis() {
     // Testnet should allow custom allocations (for testing)
-    let mut testnet_config = GenesisConfig::default();
-    testnet_config.chain_id = "adic-testnet".to_string();
+    let mut testnet_config = GenesisConfig {
+        chain_id: "adic-testnet".to_string(),
+        ..Default::default()
+    };
     testnet_config.allocations[0].1 = 123_456_789; // Custom allocation
 
     // This should SUCCEED for testnet bootstrap
@@ -266,9 +276,11 @@ fn test_testnet_allows_custom_genesis() {
 #[test]
 fn test_devnet_allows_custom_genesis() {
     // Devnet should allow custom allocations (for development)
-    let mut devnet_config = GenesisConfig::default();
-    devnet_config.chain_id = "adic-devnet".to_string();
-    devnet_config.allocations = vec![("test_address".to_string(), 1000)];
+    let devnet_config = GenesisConfig {
+        chain_id: "adic-devnet".to_string(),
+        allocations: vec![("test_address".to_string(), 1000)],
+        ..Default::default()
+    };
 
     // This should SUCCEED for devnet bootstrap
     let result = devnet_config.verify_with_canonical(true); // true = bootstrap

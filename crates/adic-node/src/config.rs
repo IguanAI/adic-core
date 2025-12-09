@@ -1,9 +1,12 @@
+use std::{
+    collections::HashMap,
+    env,
+    path::{Path, PathBuf},
+};
+
 use adic_types::AdicParams;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::env;
-use std::path::{Path, PathBuf};
 
 use crate::genesis::GenesisConfig;
 
@@ -52,10 +55,61 @@ pub struct ConsensusConfig {
     /// Epoch duration in seconds (used for governance, PoUW, and time-based operations)
     #[serde(default = "default_epoch_duration_secs")]
     pub epoch_duration_secs: u64,
+    /// Random walk parameters per ADIC Yellow Paper Section 3.2
+    #[serde(default = "default_walk_num_steps")]
+    pub walk_num_steps: u32,
+    #[serde(default = "default_walk_num_walkers")]
+    pub walk_num_walkers: u32,
+    #[serde(default = "default_walk_restart_prob")]
+    pub walk_restart_prob: f64,
+    #[serde(default = "default_walk_temperature")]
+    pub walk_temperature: f64,
+    /// F2 Topological Finality parameters (Yellow Paper §5)
+    #[serde(default = "default_epsilon")]
+    pub epsilon: f64,
+    #[serde(default = "default_max_betti_d")]
+    pub max_betti_d: u32,
+    #[serde(default = "default_min_persistence")]
+    pub min_persistence: f64,
+    #[serde(default = "default_f2_timeout_ms")]
+    pub f2_timeout_ms: u64,
+}
+
+fn default_walk_num_steps() -> u32 {
+    15 // depth_star + 3 = 12 + 3 = 15
+}
+
+fn default_walk_num_walkers() -> u32 {
+    3
+}
+
+fn default_walk_restart_prob() -> f64 {
+    0.1
+}
+
+fn default_walk_temperature() -> f64 {
+    1.0
 }
 
 fn default_epoch_duration_secs() -> u64 {
     3600 // 1 hour epochs by default
+}
+
+// F2 Topological Finality defaults (Yellow Paper §5)
+fn default_epsilon() -> f64 {
+    0.1 // H_{d-1} bottleneck stability threshold
+}
+
+fn default_max_betti_d() -> u32 {
+    2 // Max persistent Betti number for H_d
+}
+
+fn default_min_persistence() -> f64 {
+    0.01 // Noise filtering threshold
+}
+
+fn default_f2_timeout_ms() -> u64 {
+    2000 // F2 computation timeout (2 seconds)
 }
 
 impl From<ConsensusConfig> for AdicParams {
@@ -76,6 +130,15 @@ impl From<ConsensusConfig> for AdicParams {
             beta: config.beta,
             mu: config.mu,
             gamma: config.gamma,
+            walk_num_steps: config.walk_num_steps,
+            walk_num_walkers: config.walk_num_walkers,
+            walk_restart_prob: config.walk_restart_prob,
+            walk_temperature: config.walk_temperature,
+            // F2 Topological Finality parameters (Yellow Paper §5)
+            epsilon: config.epsilon,
+            max_betti_d: config.max_betti_d,
+            min_persistence: config.min_persistence,
+            f2_timeout_ms: config.f2_timeout_ms,
         }
     }
 }
@@ -180,6 +243,15 @@ impl Default for NodeConfig {
                 mu: 1.0,        // Phase-0 default
                 gamma: 0.9,
                 epoch_duration_secs: default_epoch_duration_secs(),
+                walk_num_steps: default_walk_num_steps(),
+                walk_num_walkers: default_walk_num_walkers(),
+                walk_restart_prob: default_walk_restart_prob(),
+                walk_temperature: default_walk_temperature(),
+                // F2 Topological Finality parameters (Yellow Paper §5)
+                epsilon: default_epsilon(),
+                max_betti_d: default_max_betti_d(),
+                min_persistence: default_min_persistence(),
+                f2_timeout_ms: default_f2_timeout_ms(),
             },
             storage: StorageConfig {
                 backend: "rocksdb".to_string(),
@@ -218,6 +290,7 @@ impl Default for NodeConfig {
 /// Application layer configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct ApplicationsConfig {
     /// Enable PoUW task management
     pub pouw: Option<PoUWConfig>,
@@ -225,16 +298,6 @@ pub struct ApplicationsConfig {
     pub governance: Option<GovernanceAppConfig>,
     /// Enable decentralized storage market
     pub storage_market: Option<StorageMarketAppConfig>,
-}
-
-impl Default for ApplicationsConfig {
-    fn default() -> Self {
-        Self {
-            pouw: None,
-            governance: None,
-            storage_market: None,
-        }
-    }
 }
 
 /// PoUW application configuration
@@ -349,8 +412,9 @@ impl GovernanceAppConfig {
         &self,
         epoch_duration_secs: u64,
     ) -> adic_network::protocol::GovernanceConfig {
-        use adic_network::protocol::GovernanceConfig;
         use std::time::Duration;
+
+        use adic_network::protocol::GovernanceConfig;
 
         GovernanceConfig {
             voting_period: Duration::from_secs(self.voting_period_epochs * epoch_duration_secs),
@@ -553,8 +617,9 @@ impl NodeConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::env;
+
+    use super::*;
 
     #[test]
     fn test_env_overrides() {

@@ -31,18 +31,20 @@
 //!
 //! See `generate_challenge()` for implementation details.
 
-use crate::error::{Result, StorageMarketError};
-use crate::types::{StorageDeal, StorageDealStatus, StorageProof};
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
 use adic_app_common::{FinalityAdapter, FinalityPolicy};
 use adic_challenges::{ChallengeWindowManager, DisputeAdjudicator, FraudProof};
 use adic_economics::{AccountAddress, AdicAmount, BalanceManager, TransferReason};
 use adic_types::MessageId;
 use adic_vrf::VRFService;
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
+
+use crate::{
+    error::{Result, StorageMarketError},
+    types::{StorageDeal, StorageDealStatus, StorageProof},
+};
 
 /// Configuration for proof cycle
 #[derive(Debug, Clone)]
@@ -907,9 +909,10 @@ pub struct ProofStats {
 
 #[cfg(test)]
 mod tests {
+    use adic_economics::AccountAddress;
+
     use super::*;
     use crate::types::{FinalityStatus, StorageDeal};
-    use adic_economics::AccountAddress;
 
     fn create_test_deal() -> StorageDeal {
         StorageDeal {

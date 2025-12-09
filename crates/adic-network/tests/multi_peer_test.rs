@@ -1,14 +1,12 @@
+use std::{env, sync::Arc, time::Duration};
+
 use adic_consensus::ConsensusEngine;
 use adic_finality::{FinalityConfig, FinalityEngine};
 use adic_network::{NetworkConfig, NetworkEngine, TransportConfig};
 use adic_storage::{StorageConfig, StorageEngine};
 use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AdicParams};
 use chrono::Utc;
-use libp2p::identity::Keypair;
-use libp2p::Multiaddr;
-use std::env;
-use std::sync::Arc;
-use std::time::Duration;
+use libp2p::{identity::Keypair, Multiaddr};
 use tempfile::tempdir;
 use tokio::time::sleep;
 
@@ -64,7 +62,10 @@ async fn create_test_node_with_discovery(
     std::mem::forget(temp_dir);
 
     let params = AdicParams::default();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality = Arc::new(
         FinalityEngine::new(
             FinalityConfig::from(&params),

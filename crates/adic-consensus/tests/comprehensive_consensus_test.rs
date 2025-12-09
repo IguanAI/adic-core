@@ -1,3 +1,5 @@
+use std::{collections::HashSet, sync::Arc};
+
 use adic_consensus::{
     AdmissibilityChecker, ConsensusEngine, EnergyDescentTracker, MessageValidator,
     ReputationTracker,
@@ -9,8 +11,6 @@ use adic_types::{
     QpDigits,
 };
 use chrono::Utc;
-use std::collections::HashSet;
-use std::sync::Arc;
 
 fn create_message_with_parents_and_features(
     id: u8,
@@ -255,6 +255,8 @@ async fn test_energy_descent_multiple_conflicts() {
     // Test metrics
     let metrics = resolver.get_metrics().await;
     assert_eq!(metrics.total_conflicts, 3);
+    // Per Yellow Paper §4: support is from ALL descendants, so energy should be > 0
+    // since msg1a and msg2a have descendants (children) that contribute to support
     assert!(metrics.total_energy > 0.0);
 }
 
@@ -606,7 +608,7 @@ async fn test_full_consensus_flow_with_storage() {
         .unwrap(),
     );
 
-    let _consensus = ConsensusEngine::new(params, storage.clone());
+    let _consensus = ConsensusEngine::new_standalone(params, storage.clone());
     let reputation = ReputationTracker::new(0.9);
 
     // Create initial proposers
@@ -614,7 +616,7 @@ async fn test_full_consensus_flow_with_storage() {
 
     // Initialize reputations
     for proposer in &proposers {
-        reputation.good_update(proposer, 1.0, 10).await;
+        reputation.good_update_def6_1(proposer, 1.0).await;
     }
 
     // Create multiple keypairs to simulate different proposers
@@ -656,7 +658,7 @@ async fn test_full_consensus_flow_with_storage() {
         storage.store_message(&msg).await.unwrap();
 
         // Update reputation for the proposer
-        reputation.good_update(&proposer, 0.1, 1).await;
+        reputation.good_update_def6_1(&proposer, 1.0).await;
     }
 
     // Verify final state

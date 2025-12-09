@@ -18,37 +18,41 @@ mod codecs_tests;
 #[cfg(test)]
 mod peer_tests;
 
-use std::collections::{HashMap, HashSet};
-use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
-use tokio::time::timeout;
-
-use libp2p::{identity::Keypair, Multiaddr, PeerId};
-use tokio::sync::RwLock;
-use tracing::{debug, error, info, warn};
+use std::{
+    collections::{HashMap, HashSet},
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use adic_consensus::ConsensusEngine;
 use adic_finality::FinalityEngine;
 use adic_storage::StorageEngine;
 use adic_types::{AdicError, AdicMessage, MessageId, Result};
+use libp2p::{identity::Keypair, Multiaddr, PeerId};
+use tokio::{sync::RwLock, time::timeout};
+use tracing::{debug, error, info, warn};
 
-use crate::deposit_verifier::{DepositVerifier, RealDepositVerifier};
-use crate::metrics::NetworkMetrics;
-use crate::peer::PeerManager;
-use crate::pipeline::{MessagePipeline, PipelineConfig};
-use crate::protocol::{
-    ConsensusProtocol, DKGConfig, DKGProtocol, DiscoveryConfig, DiscoveryProtocol, GossipProtocol,
-    GovernanceConfig, GovernanceProtocol, StreamProtocol, SyncProtocol, UpdateProtocol,
-    UpdateProtocolConfig,
+pub use crate::transport::{NetworkMessage, PowChallengeMessage, PowResponse, TransportConfig};
+use crate::{
+    deposit_verifier::{DepositVerifier, RealDepositVerifier},
+    metrics::NetworkMetrics,
+    peer::PeerManager,
+    pipeline::{MessagePipeline, PipelineConfig},
+    protocol::{
+        ConsensusProtocol, DKGConfig, DKGProtocol, DiscoveryConfig, DiscoveryProtocol,
+        GossipProtocol, GovernanceConfig, GovernanceProtocol, StreamProtocol, SyncProtocol,
+        UpdateProtocol, UpdateProtocolConfig,
+    },
+    resilience::NetworkResilience,
+    routing::HypertangleRouter,
+    security::SecurityManager,
+    sync::StateSync,
+    transport::HybridTransport,
 };
-use crate::resilience::NetworkResilience;
-use crate::routing::HypertangleRouter;
-use crate::security::SecurityManager;
-use crate::sync::StateSync;
-use crate::transport::HybridTransport;
-pub use crate::transport::{NetworkMessage, TransportConfig};
 
 #[derive(Clone)]
 pub struct NetworkConfig {
@@ -63,6 +67,9 @@ pub struct NetworkConfig {
     pub asn: Option<u32>,
     /// Optional self-reported region for network diversity
     pub region: Option<String>,
+    /// Enable PoW challenge-response handshakes for anti-Sybil protection
+    /// When true, incoming connections must solve a PoW challenge
+    pub enable_pow_handshake: bool,
 }
 
 impl Default for NetworkConfig {
@@ -72,11 +79,14 @@ impl Default for NetworkConfig {
             pipeline: PipelineConfig::default(),
             max_peers: 100,
             bootstrap_peers: vec![],
-            listen_addresses: vec!["/ip4/0.0.0.0/tcp/9000".parse().unwrap()],
+            listen_addresses: vec!["/ip4/0.0.0.0/tcp/9000"
+                .parse()
+                .expect("static address string is valid multiaddr")],
             enable_metrics: true,
             data_dir: std::path::PathBuf::from("./data"),
             asn: None,
             region: None,
+            enable_pow_handshake: false, // Disabled by default for backward compatibility
         }
     }
 }
@@ -84,13 +94,17 @@ impl Default for NetworkConfig {
 #[derive(Clone)]
 pub struct NetworkEngine {
     config: NetworkConfig,
-    _keypair: Keypair,
+    #[allow(dead_code)]
+    keypair: Keypair,
+    /// Signing keypair for PoW challenges and other non-libp2p signatures
+    signing_keypair: adic_crypto::Keypair,
     peer_id: PeerId,
     storage: Arc<StorageEngine>,
     consensus: Arc<ConsensusEngine>, // Added for C1-C3 checks
     finality: Arc<FinalityEngine>,
     transport: Arc<RwLock<HybridTransport>>,
     peer_manager: Arc<PeerManager>,
+    deposit_verifier: Arc<RealDepositVerifier>,
     gossip: Arc<GossipProtocol>,
     sync_protocol: Arc<SyncProtocol>,
     consensus_protocol: Arc<ConsensusProtocol>,
@@ -133,12 +147,12 @@ impl NetworkEngine {
         let deposit_manager = Arc::new(adic_consensus::DepositManager::new(
             adic_consensus::DEFAULT_DEPOSIT_AMOUNT,
         ));
-        let deposit_verifier: Arc<dyn DepositVerifier> =
-            Arc::new(RealDepositVerifier::new(deposit_manager));
+        let deposit_verifier = Arc::new(RealDepositVerifier::new(deposit_manager));
+        let deposit_verifier_trait: Arc<dyn DepositVerifier> = Arc::clone(&deposit_verifier) as _;
         let peer_manager = Arc::new(PeerManager::new(
             &keypair,
             config.max_peers,
-            deposit_verifier,
+            deposit_verifier_trait,
         ));
         debug!(max_peers = config.max_peers, "Peer manager created");
 
@@ -219,14 +233,19 @@ impl NetworkEngine {
         let max_peers = config.max_peers;
         let bootstrap_peers_count = config.bootstrap_peers.len();
 
+        // Create signing keypair for PoW challenges
+        let signing_keypair = adic_crypto::Keypair::generate();
+
         let result = Ok(Self {
             config,
-            _keypair: keypair,
+            keypair,
+            signing_keypair,
             peer_id,
             storage,
             consensus,
             finality,
             transport: Arc::new(RwLock::new(transport)),
+            deposit_verifier,
             peer_manager,
             gossip,
             sync_protocol,
@@ -428,7 +447,13 @@ impl NetworkEngine {
                                         );
 
                                         // Perform handshake as responder
-                                        match net.perform_handshake(&connection, false).await {
+                                        // Use PoW handshake if enabled for anti-Sybil protection
+                                        let handshake_result = if net.config.enable_pow_handshake {
+                                            net.perform_handshake_v2(&connection, false).await
+                                        } else {
+                                            net.perform_handshake(&connection, false).await
+                                        };
+                                        match handshake_result {
                                             Ok(remote_peer_id) => {
                                                 let handshake_duration = connection_start.elapsed();
                                                 // Add to connection pool
@@ -447,10 +472,12 @@ impl NetworkEngine {
                                                     );
                                                 } else {
                                                     // Add peer to the peer manager
+                                                    use adic_types::PublicKey;
+
                                                     use crate::peer::{
                                                         ConnectionState, MessageStats, PeerInfo,
+                                                        PeerTrustStatus,
                                                     };
-                                                    use adic_types::PublicKey;
                                                     let peer_info = PeerInfo {
                                                         peer_id: remote_peer_id,
                                                         addresses: vec![],
@@ -465,6 +492,7 @@ impl NetworkEngine {
                                                         padic_location: None,
                                                         asn: None,
                                                         region: None,
+                                                        trust_status: PeerTrustStatus::default(),
                                                     };
 
                                                     if let Err(e) =
@@ -475,6 +503,21 @@ impl NetworkEngine {
                                                             error = %e,
                                                             "Failed to add peer to peer manager"
                                                         );
+                                                    }
+
+                                                    // Mark peer as PoW verified if we used v2 handshake
+                                                    if net.config.enable_pow_handshake {
+                                                        if let Err(e) = net
+                                                            .peer_manager
+                                                            .mark_peer_pow_verified(&remote_peer_id)
+                                                            .await
+                                                        {
+                                                            debug!(
+                                                                peer_id = %remote_peer_id,
+                                                                error = %e,
+                                                                "Failed to mark peer as PoW verified"
+                                                            );
+                                                        }
                                                     }
 
                                                     // Start receiving messages
@@ -590,7 +633,12 @@ impl NetworkEngine {
         let connection = transport.connect_quic(addr).await?;
 
         // Perform handshake - send our peer ID and get theirs
-        let remote_peer_id = self.perform_handshake(&connection, true).await?;
+        // Use PoW handshake if enabled (as initiator, we solve the challenge)
+        let remote_peer_id = if self.config.enable_pow_handshake {
+            self.perform_handshake_v2(&connection, true).await?
+        } else {
+            self.perform_handshake(&connection, true).await?
+        };
 
         // Add as outgoing connection (we initiated)
         transport
@@ -599,8 +647,9 @@ impl NetworkEngine {
             .await?;
 
         // Add peer to the peer manager
-        use crate::peer::{ConnectionState, MessageStats, PeerInfo};
         use adic_types::PublicKey;
+
+        use crate::peer::{ConnectionState, MessageStats, PeerInfo, PeerTrustStatus};
         let peer_info = PeerInfo {
             peer_id: remote_peer_id,
             addresses: vec![],
@@ -614,6 +663,7 @@ impl NetworkEngine {
             padic_location: None,
             asn: None,
             region: None,
+            trust_status: PeerTrustStatus::default(),
         };
 
         if let Err(e) = self.peer_manager.add_peer(peer_info).await {
@@ -622,6 +672,21 @@ impl NetworkEngine {
                 error = %e,
                 "Failed to add peer to peer manager"
             );
+        }
+
+        // Mark peer as PoW verified if we used v2 handshake
+        if self.config.enable_pow_handshake {
+            if let Err(e) = self
+                .peer_manager
+                .mark_peer_pow_verified(&remote_peer_id)
+                .await
+            {
+                debug!(
+                    peer_id = %remote_peer_id,
+                    error = %e,
+                    "Failed to mark peer as PoW verified"
+                );
+            }
         }
 
         // Start receiving messages from this peer
@@ -868,6 +933,364 @@ impl NetworkEngine {
                 }
                 _ => Err(AdicError::Network(
                     "Invalid handshake request message type".into(),
+                )),
+            }
+        }
+    }
+
+    /// Perform handshake with PoW challenge-response for anti-Sybil protection.
+    ///
+    /// For inbound connections (responder), this node:
+    /// 1. Sends a signed PoW challenge with adaptive difficulty
+    /// 2. Verifies the peer's PoW response
+    /// 3. Validates genesis hash matches canonical
+    ///
+    /// For outbound connections (initiator), this node:
+    /// 1. Receives and validates the PoW challenge
+    /// 2. Computes a valid PoW nonce
+    /// 3. Sends HandshakeV2 with PoW response and genesis hash
+    async fn perform_handshake_v2(
+        &self,
+        connection: &quinn::Connection,
+        initiator: bool,
+    ) -> Result<PeerId> {
+        use crate::deposit_verifier::RealDepositVerifier;
+
+        // Get our local QUIC port for sharing with peer
+        let local_port = {
+            let transport = self.transport.read().await;
+            transport.local_quic_port().await
+        };
+
+        // Get current peer count for adaptive difficulty
+        let connected_peers = self.peer_manager.peer_count().await;
+        let max_peers = self.config.max_peers;
+
+        // TODO: Track recent connection rate for anti-DoS (for now, use 0.0)
+        let recent_connection_rate = 0.0;
+
+        if initiator {
+            // INITIATOR: Wait for PoW challenge, compute response, send HandshakeV2
+
+            // Wait for PoW challenge from responder
+            let mut stream = connection.accept_uni().await.map_err(|e| {
+                AdicError::Network(format!("Failed to accept PoW challenge stream: {}", e))
+            })?;
+
+            let mut buffer = Vec::new();
+            let mut chunk = vec![0u8; 1024];
+            loop {
+                match stream.read(&mut chunk).await {
+                    Ok(Some(n)) => buffer.extend_from_slice(&chunk[..n]),
+                    Ok(None) => break,
+                    Err(e) => {
+                        return Err(AdicError::Network(format!(
+                            "Failed to read PoW challenge: {}",
+                            e
+                        )))
+                    }
+                }
+            }
+
+            let challenge_msg: NetworkMessage = serde_json::from_slice(&buffer).map_err(|e| {
+                AdicError::Serialization(format!("Failed to deserialize PoW challenge: {}", e))
+            })?;
+
+            let challenge = match challenge_msg {
+                NetworkMessage::PowChallenge(c) => c,
+                _ => {
+                    return Err(AdicError::Network(
+                        "Expected PowChallenge message, got different type".into(),
+                    ))
+                }
+            };
+
+            // Verify the challenge signature
+            if !RealDepositVerifier::verify_signed_pow_challenge(&challenge) {
+                return Err(AdicError::Network("Invalid PoW challenge signature".into()));
+            }
+
+            // Compute PoW nonce (max 10M iterations for ~20 bit difficulty)
+            let pow_response = RealDepositVerifier::compute_pow_nonce(
+                &challenge.challenge,
+                challenge.difficulty,
+                10_000_000,
+            )
+            .ok_or_else(|| {
+                AdicError::Network("Failed to compute PoW nonce within iteration limit".into())
+            })?;
+
+            // Get canonical genesis hash
+            // TODO: This should come from loaded genesis config
+            let genesis_hash =
+                "e03dffb732c202021e35225771c033b1217b0e6241be360ad88f6d7ac43675f8".to_string();
+
+            // Send HandshakeV2 with PoW response
+            let mut stream = connection.open_uni().await.map_err(|e| {
+                AdicError::Network(format!("Failed to open HandshakeV2 stream: {}", e))
+            })?;
+
+            let msg = NetworkMessage::HandshakeV2 {
+                peer_id: self.peer_id.to_bytes(),
+                version: 2,
+                listening_port: local_port,
+                asn: self.config.asn,
+                region: self.config.region.clone(),
+                pow_response: Some(pow_response),
+                genesis_hash,
+                genesis_attestation_proof: None, // TODO: Add attestation in Phase 3
+            };
+
+            let data = serde_json::to_vec(&msg).map_err(|e| {
+                AdicError::Serialization(format!("Failed to serialize HandshakeV2: {}", e))
+            })?;
+
+            stream
+                .write_all(&data)
+                .await
+                .map_err(|e| AdicError::Network(format!("Failed to send HandshakeV2: {}", e)))?;
+            stream.finish().map_err(|e| {
+                AdicError::Network(format!("Failed to finish HandshakeV2 stream: {}", e))
+            })?;
+
+            // Wait for their HandshakeV2 response
+            let mut stream = connection.accept_uni().await.map_err(|e| {
+                AdicError::Network(format!("Failed to accept HandshakeV2 response: {}", e))
+            })?;
+
+            let mut buffer = Vec::new();
+            let mut chunk = vec![0u8; 1024];
+            loop {
+                match stream.read(&mut chunk).await {
+                    Ok(Some(n)) => buffer.extend_from_slice(&chunk[..n]),
+                    Ok(None) => break,
+                    Err(e) => {
+                        return Err(AdicError::Network(format!(
+                            "Failed to read HandshakeV2 response: {}",
+                            e
+                        )))
+                    }
+                }
+            }
+
+            let response: NetworkMessage = serde_json::from_slice(&buffer).map_err(|e| {
+                AdicError::Serialization(format!(
+                    "Failed to deserialize HandshakeV2 response: {}",
+                    e
+                ))
+            })?;
+
+            match response {
+                NetworkMessage::HandshakeV2 {
+                    peer_id,
+                    genesis_hash: remote_genesis_hash,
+                    ..
+                } => {
+                    // Verify genesis hash matches
+                    let canonical_hash =
+                        "e03dffb732c202021e35225771c033b1217b0e6241be360ad88f6d7ac43675f8";
+                    if remote_genesis_hash != canonical_hash {
+                        return Err(AdicError::Network(format!(
+                            "Genesis hash mismatch: expected {}, got {}",
+                            canonical_hash, remote_genesis_hash
+                        )));
+                    }
+
+                    // Parse remote peer ID
+                    let remote_peer_id = PeerId::from_bytes(&peer_id).map_err(|e| {
+                        AdicError::Network(format!("Invalid peer ID in HandshakeV2: {}", e))
+                    })?;
+
+                    // Check for self-connection
+                    if remote_peer_id == self.peer_id {
+                        connection.close(0u32.into(), b"self_connection");
+                        return Err(AdicError::Network("Self-connection detected".into()));
+                    }
+
+                    info!(
+                        peer = %remote_peer_id,
+                        "Completed HandshakeV2 with PoW verification"
+                    );
+
+                    Ok(remote_peer_id)
+                }
+                _ => Err(AdicError::Network(
+                    "Invalid HandshakeV2 response message type".into(),
+                )),
+            }
+        } else {
+            // RESPONDER: Send PoW challenge, verify response, send HandshakeV2 response
+
+            // Calculate adaptive difficulty based on network load
+            let difficulty = RealDepositVerifier::calculate_adaptive_difficulty(
+                connected_peers,
+                max_peers,
+                recent_connection_rate,
+            );
+
+            // Generate signed PoW challenge
+            let challenge = self
+                .deposit_verifier
+                .generate_signed_pow_challenge(&self.signing_keypair, difficulty);
+
+            // Send PoW challenge
+            let mut stream = connection.open_uni().await.map_err(|e| {
+                AdicError::Network(format!("Failed to open PoW challenge stream: {}", e))
+            })?;
+
+            let msg = NetworkMessage::PowChallenge(challenge.clone());
+            let data = serde_json::to_vec(&msg).map_err(|e| {
+                AdicError::Serialization(format!("Failed to serialize PoW challenge: {}", e))
+            })?;
+
+            stream
+                .write_all(&data)
+                .await
+                .map_err(|e| AdicError::Network(format!("Failed to send PoW challenge: {}", e)))?;
+            stream.finish().map_err(|e| {
+                AdicError::Network(format!("Failed to finish PoW challenge stream: {}", e))
+            })?;
+
+            debug!(
+                difficulty = difficulty,
+                "Sent PoW challenge to incoming peer"
+            );
+
+            // Wait for HandshakeV2 with PoW response
+            let mut stream = connection
+                .accept_uni()
+                .await
+                .map_err(|e| AdicError::Network(format!("Failed to accept HandshakeV2: {}", e)))?;
+
+            let mut buffer = Vec::new();
+            let mut chunk = vec![0u8; 1024];
+            loop {
+                match stream.read(&mut chunk).await {
+                    Ok(Some(n)) => buffer.extend_from_slice(&chunk[..n]),
+                    Ok(None) => break,
+                    Err(e) => {
+                        return Err(AdicError::Network(format!(
+                            "Failed to read HandshakeV2: {}",
+                            e
+                        )))
+                    }
+                }
+            }
+
+            let request: NetworkMessage = serde_json::from_slice(&buffer).map_err(|e| {
+                AdicError::Serialization(format!("Failed to deserialize HandshakeV2: {}", e))
+            })?;
+
+            match request {
+                NetworkMessage::HandshakeV2 {
+                    peer_id,
+                    pow_response,
+                    genesis_hash: remote_genesis_hash,
+                    listening_port,
+                    asn,
+                    region,
+                    ..
+                } => {
+                    // Verify PoW response
+                    let pow_response = pow_response.ok_or_else(|| {
+                        AdicError::Network("Missing PoW response in HandshakeV2".into())
+                    })?;
+
+                    if !self
+                        .deposit_verifier
+                        .verify_pow_response_v2(&challenge, &pow_response)
+                    {
+                        return Err(AdicError::Network("Invalid PoW response".into()));
+                    }
+
+                    // Verify genesis hash matches canonical
+                    let canonical_hash =
+                        "e03dffb732c202021e35225771c033b1217b0e6241be360ad88f6d7ac43675f8";
+                    if remote_genesis_hash != canonical_hash {
+                        return Err(AdicError::Network(format!(
+                            "Genesis hash mismatch: expected {}, got {}",
+                            canonical_hash, remote_genesis_hash
+                        )));
+                    }
+
+                    // Log metadata if provided
+                    if asn.is_some() || region.is_some() {
+                        debug!(
+                            "Received HandshakeV2 with metadata: ASN={:?}, region={:?}",
+                            asn, region
+                        );
+                    }
+
+                    if let Some(port) = listening_port {
+                        if let Ok(pid) = PeerId::from_bytes(&peer_id) {
+                            debug!(
+                                peer = %pid,
+                                port = port,
+                                "Peer listening port discovered"
+                            );
+                        }
+                    }
+
+                    // Send our HandshakeV2 response
+                    let mut stream = connection.open_uni().await.map_err(|e| {
+                        AdicError::Network(format!(
+                            "Failed to open HandshakeV2 response stream: {}",
+                            e
+                        ))
+                    })?;
+
+                    let genesis_hash =
+                        "e03dffb732c202021e35225771c033b1217b0e6241be360ad88f6d7ac43675f8"
+                            .to_string();
+                    let msg = NetworkMessage::HandshakeV2 {
+                        peer_id: self.peer_id.to_bytes(),
+                        version: 2,
+                        listening_port: local_port,
+                        asn: self.config.asn,
+                        region: self.config.region.clone(),
+                        pow_response: None, // Responder doesn't need to send PoW
+                        genesis_hash,
+                        genesis_attestation_proof: None,
+                    };
+
+                    let data = serde_json::to_vec(&msg).map_err(|e| {
+                        AdicError::Serialization(format!(
+                            "Failed to serialize HandshakeV2 response: {}",
+                            e
+                        ))
+                    })?;
+
+                    stream.write_all(&data).await.map_err(|e| {
+                        AdicError::Network(format!("Failed to send HandshakeV2 response: {}", e))
+                    })?;
+                    stream.finish().map_err(|e| {
+                        AdicError::Network(format!(
+                            "Failed to finish HandshakeV2 response stream: {}",
+                            e
+                        ))
+                    })?;
+
+                    // Parse remote peer ID
+                    let remote_peer_id = PeerId::from_bytes(&peer_id).map_err(|e| {
+                        AdicError::Network(format!("Invalid peer ID in HandshakeV2: {}", e))
+                    })?;
+
+                    // Check for self-connection
+                    if remote_peer_id == self.peer_id {
+                        connection.close(0u32.into(), b"self_connection");
+                        return Err(AdicError::Network("Self-connection detected".into()));
+                    }
+
+                    info!(
+                        peer = %remote_peer_id,
+                        difficulty = difficulty,
+                        "Completed HandshakeV2 with PoW verification"
+                    );
+
+                    Ok(remote_peer_id)
+                }
+                _ => Err(AdicError::Network(
+                    "Invalid HandshakeV2 request message type".into(),
                 )),
             }
         }
@@ -1257,6 +1680,58 @@ impl NetworkEngine {
                 );
                 self.handle_reputation_sync(rep_msg, from_peer).await
             }
+            NetworkMessage::HandshakeV2 {
+                peer_id: _,
+                version,
+                listening_port,
+                asn,
+                region,
+                pow_response,
+                genesis_hash,
+                genesis_attestation_proof,
+            } => {
+                debug!(
+                    "Received HandshakeV2 from peer {} (version {}, port {:?}, ASN={:?}, region={:?}, genesis={})",
+                    from_peer, version, listening_port, asn, region, genesis_hash
+                );
+
+                // Log PoW and attestation status
+                if pow_response.is_some() {
+                    debug!("Peer {} provided PoW response", from_peer);
+                }
+                if genesis_attestation_proof.is_some() {
+                    debug!("Peer {} provided genesis attestation proof", from_peer);
+                }
+
+                // Store peer info if we got their listening port
+                if let Some(port) = listening_port {
+                    info!("Peer {} is listening on port {}", from_peer, port);
+                }
+
+                // Store ASN/region metadata in PeerInfo
+                if asn.is_some() || region.is_some() {
+                    self.peer_manager
+                        .update_peer_metadata(&from_peer, asn, region.clone())
+                        .await?;
+                }
+
+                // TODO: Verify PoW response and genesis attestation in Phase 2/3
+                // For now, accept the handshake
+                Ok(())
+            }
+            NetworkMessage::PowChallenge(challenge) => {
+                debug!(
+                    "Received PoW challenge from peer {} (difficulty={}, expires_at={})",
+                    from_peer, challenge.difficulty, challenge.expires_at
+                );
+                // PoW challenges are handled during handshake, not as standalone messages
+                // If we receive one outside of handshake context, log and ignore
+                warn!(
+                    "Received unexpected PoW challenge from peer {} outside of handshake",
+                    from_peer
+                );
+                Ok(())
+            }
         }
     }
 
@@ -1312,6 +1787,40 @@ impl NetworkEngine {
             DiscoveryMessage::Pong { .. } => {
                 // Update peer liveness - this is handled by the discovery protocol
                 Ok(())
+            }
+            DiscoveryMessage::GetAttestation { requester } => {
+                // Handle attestation request - respond if we are a genesis identity
+                self.discovery_protocol
+                    .handle_get_attestation(from_peer, requester, &transport)
+                    .await
+            }
+            DiscoveryMessage::Attestation {
+                signature_share,
+                signer_index,
+                genesis_hash,
+                epoch,
+            } => {
+                // Handle received attestation proof
+                self.discovery_protocol
+                    .handle_attestation(
+                        from_peer,
+                        signature_share,
+                        signer_index,
+                        genesis_hash,
+                        epoch,
+                    )
+                    .await
+            }
+            DiscoveryMessage::AnnounceWithAttestation {
+                peer_id,
+                addresses,
+                capabilities,
+                attestation,
+            } => {
+                // Handle enhanced announcement with attestation
+                self.discovery_protocol
+                    .handle_announce_with_attestation(peer_id, addresses, capabilities, attestation)
+                    .await
             }
         }
     }
@@ -2406,6 +2915,7 @@ impl NetworkEngine {
                     // Create a ReputationScore from the value
                     let score = adic_consensus::ReputationScore {
                         value: score_value,
+                        finalized_weight: 0.0, // Definition 6.1: cumulative weight not tracked in sync
                         messages_finalized: 0, // We don't track this separately
                         messages_pending: 0,
                         last_update: chrono::Utc::now().timestamp(),
@@ -2486,8 +2996,9 @@ pub struct NetworkStats {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+    use super::*;
 
     #[tokio::test]
     async fn test_network_engine_creation() {
@@ -2517,7 +3028,10 @@ mod tests {
             ..Default::default()
         };
         let storage = Arc::new(StorageEngine::new(storage_config).unwrap());
-        let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+        let consensus = Arc::new(ConsensusEngine::new_standalone(
+            params.clone(),
+            storage.clone(),
+        ));
         let finality = Arc::new(
             FinalityEngine::new(
                 FinalityConfig::from(&params),

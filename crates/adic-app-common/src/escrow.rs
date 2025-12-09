@@ -1,10 +1,13 @@
-use crate::{AppError, LockId, Result};
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
+
+use adic_economics::{
+    types::{AccountAddress, AdicAmount},
+    BalanceManager,
+};
 use tokio::sync::RwLock;
 use tracing::{debug, info};
+
+use crate::{AppError, LockId, Result};
 
 /// Types of escrow locks used across applications
 #[derive(Debug, Clone)]
@@ -334,8 +337,9 @@ impl EscrowManager {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_economics::storage::MemoryStorage;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_escrow_lifecycle() {

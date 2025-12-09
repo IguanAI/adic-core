@@ -1,12 +1,12 @@
-use crate::types::*;
-use crate::{PoUWError, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_app_common::escrow::{EscrowManager, EscrowType};
 use adic_consensus::ReputationTracker;
 use adic_economics::types::AdicAmount;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::info;
+
+use crate::{types::*, PoUWError, Result};
 
 /// Task manager handles task lifecycle and escrow integration
 pub struct TaskManager {
@@ -503,11 +503,11 @@ impl TaskManager {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use adic_economics::storage::MemoryStorage;
-    use adic_economics::BalanceManager;
+    use adic_economics::{storage::MemoryStorage, BalanceManager};
     use adic_types::PublicKey;
     use chrono::Utc;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_task_submission() {

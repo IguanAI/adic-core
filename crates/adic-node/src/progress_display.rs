@@ -1,7 +1,7 @@
+use std::{fmt::Write, time::Duration};
+
 use console::{style, Term};
 use indicatif::{MultiProgress, ProgressBar, ProgressState, ProgressStyle};
-use std::fmt::Write;
-use std::time::Duration;
 
 /// Swarm statistics for progress display
 #[allow(dead_code)]
@@ -35,10 +35,10 @@ impl DownloadProgressBar {
         // Set up the clean, borderless style
         let style =
             ProgressStyle::with_template("\n{msg}\n\n{bar:42} {percent:>6}%\n\n{prefix:.dim}")
-                .unwrap()
+                .expect("progress style template is valid")
                 .progress_chars("▓▓░")
                 .with_key("percent", |state: &ProgressState, w: &mut dyn Write| {
-                    write!(w, "{:>5.1}", state.fraction() * 100.0).unwrap()
+                    let _ = write!(w, "{:>5.1}", state.fraction() * 100.0);
                 });
 
         main_bar.set_style(style);
@@ -64,10 +64,10 @@ impl DownloadProgressBar {
 
         // Ultra-clean style optimized for chunks
         let style = ProgressStyle::with_template("{msg}\n\n{bar:42} {percent:>6}%\n\n{prefix}")
-            .unwrap()
+            .expect("progress style template is valid")
             .progress_chars("▓▓░")
             .with_key("percent", |state: &ProgressState, w: &mut dyn Write| {
-                write!(w, "{:>5.1}", state.fraction() * 100.0).unwrap()
+                let _ = write!(w, "{:>5.1}", state.fraction() * 100.0);
             });
 
         main_bar.set_style(style);
@@ -215,7 +215,7 @@ impl DownloadProgressBar {
 
         // Change to a spinner style for verification
         let spinner_style = ProgressStyle::with_template("\n{msg} {spinner}\n")
-            .unwrap()
+            .expect("spinner style template is valid")
             .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏");
 
         self.main_bar.set_style(spinner_style);

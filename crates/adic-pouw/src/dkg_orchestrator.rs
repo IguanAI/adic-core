@@ -12,15 +12,16 @@
 //! 6. Receives shares from other members
 //! 7. Finalizes ceremony and provides PublicKeySet to BLSCoordinator
 
-use crate::{BLSCoordinator, DKGManager, PoUWError, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_crypto::{DKGCommitment, DKGShare, DKGState, ThresholdConfig};
 use adic_network::protocol::dkg::DKGMessage;
 use adic_types::PublicKey;
 use libp2p::PeerId;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
+
+use crate::{BLSCoordinator, DKGManager, PoUWError, Result};
 
 /// Maps PublicKey to PeerId for committee member communication
 type PeerMapping = Arc<RwLock<HashMap<PublicKey, PeerId>>>;

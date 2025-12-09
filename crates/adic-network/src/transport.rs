@@ -1,20 +1,21 @@
 pub mod libp2p_wrapper;
 
-use std::collections::{HashMap, HashSet};
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{
+    collections::{HashMap, HashSet},
+    net::SocketAddr,
+    sync::Arc,
+    time::Duration,
+};
 
+use adic_types::{AdicError, AdicMessage, Result};
 use libp2p::{identity::Keypair, Multiaddr, PeerId};
 use quinn::{ClientConfig, Connection, Endpoint, ServerConfig};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore};
 use tracing::{debug, error, info, warn};
 
-use crate::protocol::discovery::DiscoveryMessage;
-use crate::protocol::update::UpdateMessage;
-use adic_types::{AdicError, AdicMessage, Result};
-use serde::{Deserialize, Serialize};
+use crate::protocol::{discovery::DiscoveryMessage, update::UpdateMessage};
 
 #[derive(Debug, Error)]
 pub enum TransportError {
@@ -51,7 +52,7 @@ pub enum NetworkMessage {
     AdicMessage(AdicMessage),
     /// Peer discovery protocol message
     Discovery(DiscoveryMessage),
-    /// Handshake message
+    /// Handshake message (legacy v1)
     Handshake {
         peer_id: Vec<u8>,
         version: u32,
@@ -61,6 +62,24 @@ pub enum NetworkMessage {
         /// Optional self-reported region for network diversity
         region: Option<String>,
     },
+    /// Enhanced handshake with PoW and genesis attestation (v2)
+    HandshakeV2 {
+        peer_id: Vec<u8>,
+        version: u32,
+        listening_port: Option<u16>,
+        /// Optional self-reported ASN for network diversity
+        asn: Option<u32>,
+        /// Optional self-reported region for network diversity
+        region: Option<String>,
+        /// PoW response proving computational work
+        pow_response: Option<PowResponse>,
+        /// Genesis hash this node is using
+        genesis_hash: String,
+        /// Genesis attestation proof (3-of-4 BLS threshold signature)
+        genesis_attestation_proof: Option<GenesisAttestationProof>,
+    },
+    /// PoW challenge issued during handshake
+    PowChallenge(PowChallengeMessage),
     /// Sync protocol messages
     SyncRequest(crate::protocol::sync::SyncRequest),
     SyncResponse(crate::protocol::sync::SyncResponse),
@@ -73,6 +92,45 @@ pub enum NetworkMessage {
     FinalityArtifact(adic_finality::FinalityArtifact),
     /// Reputation sync protocol messages for distributing reputation snapshots
     ReputationSync(ReputationSyncMessage),
+}
+
+/// PoW challenge message sent by responder during handshake
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PowChallengeMessage {
+    /// 32-byte random challenge
+    pub challenge: Vec<u8>,
+    /// Required leading zero bits in solution hash
+    pub difficulty: u8,
+    /// Unix timestamp when challenge expires
+    pub expires_at: i64,
+    /// Ed25519 signature binding challenge to responder (prevents replay)
+    pub responder_signature: Vec<u8>,
+    /// Responder's public key for signature verification
+    pub responder_public_key: Vec<u8>,
+}
+
+/// PoW response proving computational work
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PowResponse {
+    /// Original challenge bytes
+    pub challenge: Vec<u8>,
+    /// Nonce that produces valid hash with required difficulty
+    pub nonce: u64,
+    /// Computed hash (SHA-256 of challenge || nonce)
+    pub computed_hash: Vec<u8>,
+}
+
+/// Genesis attestation proof for verifying canonical genesis
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GenesisAttestationProof {
+    /// Genesis hash being attested
+    pub genesis_hash: String,
+    /// Hex-encoded aggregated BLS threshold signature
+    pub threshold_signature: String,
+    /// Hex-encoded BLS PublicKeySet for verification
+    pub public_key_set_hex: String,
+    /// Attestation epoch (for key rotation support)
+    pub epoch: u64,
 }
 
 /// Reputation sync message types for sharing reputation state across the network
@@ -138,7 +196,7 @@ impl Default for TransportConfig {
     fn default() -> Self {
         Self {
             libp2p_listen_addrs: vec![], // Empty by default - enable only when explicitly configured
-            quic_listen_addr: "0.0.0.0:9001".parse().unwrap(),
+            quic_listen_addr: "0.0.0.0:9001".parse().expect("static address is valid"),
             max_connections: 1000,
             connection_timeout: Duration::from_secs(10),
             keep_alive_interval: Duration::from_secs(15),
@@ -485,8 +543,16 @@ impl HybridTransport {
                 .unwrap_or(false);
 
         let (cert_chain, priv_key) = if use_custom_certs {
-            let cert_path = self.config.node_cert_path.as_ref().unwrap();
-            let key_path = self.config.node_key_path.as_ref().unwrap();
+            let cert_path = self.config.node_cert_path.as_ref().ok_or_else(|| {
+                TransportError::InitializationFailed(
+                    "node_cert_path required when use_custom_certs is enabled".into(),
+                )
+            })?;
+            let key_path = self.config.node_key_path.as_ref().ok_or_else(|| {
+                TransportError::InitializationFailed(
+                    "node_key_path required when use_custom_certs is enabled".into(),
+                )
+            })?;
             debug!(
                 "build_server_config - Loading node certificate from {}",
                 cert_path

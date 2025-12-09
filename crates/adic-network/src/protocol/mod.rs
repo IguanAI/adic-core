@@ -1,5 +1,6 @@
 pub mod axis_overlay;
 pub mod binary_store;
+pub mod bootstrap_attestation;
 pub mod checkpoint_sync;
 pub mod consensus;
 pub mod discovery;
@@ -15,12 +16,15 @@ pub mod update_protocol;
 
 pub use axis_overlay::{AxisOverlay, BallId, OverlayStats};
 pub use binary_store::{BinaryMetadata, BinaryStore};
+pub use bootstrap_attestation::{
+    AttestationMessage, BootstrapAttestationConfig, BootstrapAttestationProtocol,
+};
 pub use checkpoint_sync::{
     CheckpointSyncEvent, CheckpointSyncMessage, CheckpointSyncProtocol, CheckpointSyncStrategy,
     DivergenceInfo,
 };
 pub use consensus::{ConsensusConfig, ConsensusMessage, ConsensusProtocol};
-pub use discovery::{DiscoveryConfig, DiscoveryMessage, DiscoveryProtocol};
+pub use discovery::{AttestationProof, DiscoveryConfig, DiscoveryMessage, DiscoveryProtocol};
 pub use dkg::{CeremonyStatus, DKGConfig, DKGMessage, DKGProtocol};
 pub use dns_seeds::{DnsSeedConfig, DnsSeedDiscovery};
 pub use gossip::{GossipConfig, GossipMessage, GossipProtocol};

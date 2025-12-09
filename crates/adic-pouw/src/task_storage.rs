@@ -3,11 +3,13 @@
 //! Provides storage and retrieval of Task definitions needed for deterministic re-execution.
 //! Tasks are stored by their TaskId and can be retrieved during validation to re-execute work.
 
-use crate::types::{Task, TaskId};
+use std::sync::Arc;
+
 use adic_storage::{StorageBackend, StorageError};
 use adic_types::MessageId;
-use std::sync::Arc;
 use tracing::debug;
+
+use crate::types::{Task, TaskId};
 
 pub type Result<T> = std::result::Result<T, StorageError>;
 
@@ -159,14 +161,15 @@ impl StorageBackendTaskStore {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::types::{
-        ComputationType, FinalityStatus, ResourceRequirements, TaskStatus, TaskType,
-    };
     use adic_economics::types::AdicAmount;
     use adic_storage::MemoryBackend;
     use adic_types::PublicKey;
     use chrono::Utc;
+
+    use super::*;
+    use crate::types::{
+        ComputationType, FinalityStatus, ResourceRequirements, TaskStatus, TaskType,
+    };
 
     fn create_test_task(task_id: TaskId) -> Task {
         Task {

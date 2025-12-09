@@ -1,11 +1,12 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use tokio::sync::RwLock;
-use tracing::{debug, info, warn};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use libp2p::PeerId;
+use tokio::sync::RwLock;
+use tracing::{debug, info, warn};
 
 #[derive(Debug, Clone)]
 pub struct ResilienceConfig {

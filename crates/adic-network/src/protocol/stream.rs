@@ -1,12 +1,10 @@
-use std::sync::Arc;
-use std::time::Duration;
-
-use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, RwLock, Semaphore};
-use tracing::{debug, info};
+use std::{sync::Arc, time::Duration};
 
 use adic_types::{AdicError, MessageId, Result};
 use libp2p::PeerId;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{mpsc, RwLock, Semaphore};
+use tracing::{debug, info};
 
 #[derive(Debug, Clone)]
 pub struct StreamConfig {

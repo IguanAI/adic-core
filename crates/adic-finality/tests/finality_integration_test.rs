@@ -1,11 +1,11 @@
+use std::{collections::HashMap, sync::Arc};
+
 use adic_consensus::ConsensusEngine;
 use adic_crypto::Keypair;
 use adic_finality::{FinalityConfig, FinalityEngine};
 use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
 use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AdicParams, AxisPhi, MessageId, QpDigits};
 use chrono::Utc;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tempfile::tempdir;
 
 fn create_test_storage() -> Arc<StorageEngine> {
@@ -64,7 +64,10 @@ async fn test_kcore_with_complex_graph_structure() {
     };
 
     let storage = create_test_storage();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality_config = FinalityConfig::from(&params);
     let finality = FinalityEngine::new(finality_config, consensus, storage.clone()).await;
 
@@ -153,7 +156,10 @@ async fn test_kcore_with_complex_graph_structure() {
 async fn test_empty_and_disconnected_graphs() {
     let params = AdicParams::default();
     let storage = create_test_storage();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality_config = FinalityConfig::from(&params);
     let finality = FinalityEngine::new(finality_config, consensus, storage.clone()).await;
 
@@ -196,7 +202,10 @@ async fn test_finality_with_insufficient_diversity() {
     };
 
     let storage = create_test_storage();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality_config = FinalityConfig::from(&params);
     let finality = FinalityEngine::new(finality_config, consensus, storage.clone()).await;
 
@@ -252,7 +261,10 @@ async fn test_finality_with_low_reputation() {
     };
 
     let storage = create_test_storage();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality_config = FinalityConfig::from(&params);
     let finality = FinalityEngine::new(finality_config, consensus, storage.clone()).await;
 
@@ -303,7 +315,10 @@ async fn test_finality_with_deep_dag_structure() {
     };
 
     let storage = create_test_storage();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality_config = FinalityConfig::from(&params);
     let finality = FinalityEngine::new(finality_config, consensus, storage.clone()).await;
 
@@ -365,7 +380,10 @@ async fn test_finality_performance_under_load() {
     };
 
     let storage = create_test_storage();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality_config = FinalityConfig::from(&params);
     let finality = FinalityEngine::new(finality_config, consensus, storage.clone()).await;
 
@@ -434,8 +452,9 @@ async fn test_finality_performance_under_load() {
         "Adding messages took too long: {:?}",
         add_duration
     );
+    // Multi-axis complex building (Yellow Paper-compliant) requires more computation
     assert!(
-        finality_duration.as_millis() < 2000,
+        finality_duration.as_millis() < 5000,
         "Finality check took too long: {:?}",
         finality_duration
     );

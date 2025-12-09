@@ -1,13 +1,14 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
+use adic_types::{AdicMessage, MessageId};
 use bloom::{BloomFilter, ASMS};
+use libp2p::PeerId;
 use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 use tracing::{debug, info};
-
-use adic_types::{AdicMessage, MessageId};
-use libp2p::PeerId;
 
 #[derive(Debug, Clone)]
 pub struct AxisRoute {
@@ -384,9 +385,12 @@ impl HypertangleRouter {
 
 #[cfg(test)]
 mod tests {
+    use adic_types::{
+        features::{AdicFeatures, AxisPhi, QpDigits},
+        AdicMeta, PublicKey,
+    };
+
     use super::*;
-    use adic_types::features::{AdicFeatures, AxisPhi, QpDigits};
-    use adic_types::{AdicMeta, PublicKey};
 
     #[tokio::test]
     async fn test_routing_table_creation() {

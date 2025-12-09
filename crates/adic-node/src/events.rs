@@ -3,10 +3,13 @@
 //! This module provides an event bus for notifying clients (WebSocket, SSE)
 //! about state changes in the ADIC node without requiring polling.
 
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 use tracing::debug;
 
@@ -856,7 +859,10 @@ impl EventBus {
 
     /// Get and increment the sequence number for an event type
     fn next_sequence(&self, event_type: &'static str) -> u64 {
-        let mut counters = self.sequence_counters.lock().unwrap();
+        let mut counters = self
+            .sequence_counters
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let counter = counters.entry(event_type).or_insert(0);
         *counter += 1;
         *counter
@@ -950,7 +956,10 @@ impl EventBus {
 
     /// Get the current sequence number for an event type (for monitoring)
     pub fn get_sequence(&self, event_type: &str) -> u64 {
-        let counters = self.sequence_counters.lock().unwrap();
+        let counters = self
+            .sequence_counters
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         *counters.get(event_type).unwrap_or(&0)
     }
 

@@ -1,14 +1,15 @@
 // Transaction history endpoint for wallet API
 
-use crate::genesis;
-use crate::node::AdicNode;
+use std::sync::Arc;
+
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Json, Response},
 };
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use std::sync::Arc;
+
+use crate::{genesis, node::AdicNode};
 
 #[derive(Serialize)]
 pub struct Transaction {

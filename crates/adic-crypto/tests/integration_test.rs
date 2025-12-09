@@ -1,9 +1,10 @@
 //! Integration tests for crypto module
 //! Tests the complete flow of cryptographic operations across modules
 
+use std::collections::HashSet;
+
 use adic_crypto::{
-    ConflictResolver, ConsensusValidator, FeatureCommitment, FeatureProver,
-    Keypair as CryptoKeypair, PadicCrypto, PadicKeyExchange, ParameterValidator, ProofType,
+    ConflictResolver, ConsensusValidator, Keypair as CryptoKeypair, ParameterValidator,
     SecurityParams, StandardCrypto, StandardSigner, UltrametricValidator,
 };
 use adic_types::{
@@ -11,7 +12,6 @@ use adic_types::{
     QpDigits, Signature,
 };
 use chrono::Utc;
-use std::collections::HashSet;
 
 #[tokio::test]
 async fn test_full_message_validation_flow() {
@@ -98,56 +98,9 @@ async fn test_full_message_validation_flow() {
     let score = validator.compute_security_score(&message, &parent_features);
     assert!(score > 0.0, "Security score should be positive");
 
-    // Create and verify feature commitment
-    let (commitment, blinding) = FeatureCommitment::commit(&features);
-    assert!(
-        commitment.verify(&features, &blinding),
-        "Commitment verification should pass"
-    );
-
-    // Generate ball membership proof
-    let proof = validator.generate_ball_proof(&features, AxisId(0), 2);
-    assert!(
-        validator.verify_ball_proof(&features, &proof),
-        "Ball proof should verify"
-    );
-}
-
-#[test]
-fn test_multi_party_key_exchange() {
-    // Simulate 3-party key agreement
-    let alice = PadicKeyExchange::new(251, 16);
-    let bob = PadicKeyExchange::new(251, 16);
-    let charlie = PadicKeyExchange::new(251, 16);
-
-    // Each party computes shared secrets with others
-    let alice_bob = alice.compute_shared_secret(bob.public_key());
-    let alice_charlie = alice.compute_shared_secret(charlie.public_key());
-
-    let bob_alice = bob.compute_shared_secret(alice.public_key());
-    let bob_charlie = bob.compute_shared_secret(charlie.public_key());
-
-    let charlie_alice = charlie.compute_shared_secret(alice.public_key());
-    let charlie_bob = charlie.compute_shared_secret(bob.public_key());
-
-    // Verify pairwise secrets match
-    assert_eq!(alice_bob.digits, bob_alice.digits);
-    assert_eq!(alice_charlie.digits, charlie_alice.digits);
-    assert_eq!(bob_charlie.digits, charlie_bob.digits);
-
-    // Create group session key using nonce
-    let group_nonce = b"group_session_001";
-    let alice_session = alice.generate_session_key(&alice_bob, group_nonce);
-    let bob_session = bob.generate_session_key(&bob_alice, group_nonce);
-
-    // Encrypt group message
-    let crypto = PadicCrypto::new(251, 16);
-    let group_message = b"Multi-party secure message";
-    let encrypted = crypto.encrypt(group_message, &alice_session).unwrap();
-
-    // Bob can decrypt
-    let decrypted = crypto.decrypt(&encrypted, &bob_session).unwrap();
-    assert_eq!(group_message.to_vec(), decrypted);
+    // Test ball ID computation (C1/C2 validation uses this)
+    let ball_id = validator.compute_ball_id(&features, AxisId(0), 2);
+    assert!(!ball_id.is_empty(), "Ball ID should be computed");
 }
 
 #[test]
@@ -221,30 +174,6 @@ fn test_conflict_resolution_integration() {
 }
 
 #[test]
-fn test_feature_encoding_and_proofs() {
-    let prover = FeatureProver::new();
-
-    // Create feature sets with guaranteed diversity (different balls with radius 1)
-    let feature_sets = vec![
-        AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(0, 3, 5))]),
-        AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(1, 3, 5))]),
-        AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(2, 3, 5))]),
-    ];
-
-    // Generate diversity proof
-    let proof = prover
-        .prove_diversity(&feature_sets, AxisId(0), 1, 3)
-        .unwrap();
-    assert_eq!(proof.proof_type, ProofType::DiversityConstraint);
-
-    // Generate ball membership proof instead
-    let ball_proof = prover
-        .prove_ball_membership(&feature_sets[0], AxisId(0), 2, 3)
-        .unwrap();
-    assert_eq!(ball_proof.proof_type, ProofType::BallMembership);
-}
-
-#[test]
 fn test_parameter_validation_integration() {
     // Test with valid parameters
     let valid_params = SecurityParams::v1_defaults();
@@ -305,9 +234,10 @@ fn test_signature_and_encryption_integration() {
 
 #[tokio::test]
 async fn test_full_consensus_flow() {
+    use std::sync::Arc;
+
     use adic_consensus::ConsensusEngine;
     use adic_storage::{StorageConfig, StorageEngine};
-    use std::sync::Arc;
 
     // Create storage for consensus engine
     let storage_config = StorageConfig {
@@ -318,7 +248,7 @@ async fn test_full_consensus_flow() {
 
     // Create consensus engine
     let params = AdicParams::default();
-    let engine = ConsensusEngine::new(params.clone(), storage);
+    let engine = ConsensusEngine::new_standalone(params.clone(), storage);
 
     // Create test message
     let message = AdicMessage::new(

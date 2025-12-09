@@ -1,6 +1,5 @@
 use adic_crypto::Keypair;
-use adic_storage::store::BackendType;
-use adic_storage::{StorageConfig, StorageEngine};
+use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
 use adic_types::{
     AdicFeatures, AdicMessage, AdicMeta, AxisPhi, MessageId, QpDigits, DEFAULT_P, DEFAULT_PRECISION,
 };

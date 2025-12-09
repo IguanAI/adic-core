@@ -1,3 +1,5 @@
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
 use adic_consensus::ConsensusEngine;
 use adic_crypto::Keypair;
 use adic_math::{ball_id, padic_distance, vp_diff};
@@ -8,9 +10,6 @@ use adic_types::{
 };
 use chrono::Utc;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
 
 fn create_test_message(i: u32, parents: Vec<MessageId>, keypair: &Keypair) -> AdicMessage {
     let features = AdicFeatures::new(vec![
@@ -61,7 +60,7 @@ impl TestContext {
             .unwrap(),
         );
         Self {
-            engine: ConsensusEngine::new(params, storage.clone()),
+            engine: ConsensusEngine::new_standalone(params, storage.clone()),
             storage,
             messages: HashMap::new(),
         }
@@ -277,7 +276,7 @@ fn bench_reputation(c: &mut Criterion) {
         })
         .unwrap(),
     );
-    let engine = ConsensusEngine::new(params, storage);
+    let engine = ConsensusEngine::new_standalone(params, storage);
     let keypair = Keypair::generate();
     let pubkey = *keypair.public_key();
 
@@ -285,7 +284,7 @@ fn bench_reputation(c: &mut Criterion) {
         b.iter(|| {
             tokio::runtime::Runtime::new().unwrap().block_on(async {
                 // good_update(pubkey, diversity, depth)
-                let _: () = engine.reputation.good_update(&pubkey, 0.8, 10).await;
+                let _: () = engine.reputation.good_update_def6_1(&pubkey, 1.0).await;
                 black_box(())
             })
         });
@@ -304,7 +303,7 @@ fn bench_reputation(c: &mut Criterion) {
         // Pre-populate some scores
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            engine.reputation.good_update(&pubkey, 0.8, 10).await;
+            engine.reputation.good_update_def6_1(&pubkey, 1.0).await;
         });
 
         b.iter(|| {

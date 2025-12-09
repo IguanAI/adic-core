@@ -1,13 +1,17 @@
 #[cfg(test)]
 mod tests {
-    use super::super::*;
     use adic_types::{AdicFeatures, AxisPhi, QpDigits};
+
+    use super::super::*;
 
     fn create_test_params() -> SelectionParams {
         SelectionParams {
+            p: 5,
             d: 3,
             q: 3,
             rho: vec![2, 2, 1],
+            r_min: 0.1,
+            r_sum_min: 1.0,
             max_horizon: 100,
             widen_factor: 1.5,
         }
@@ -47,18 +51,21 @@ mod tests {
         let params = create_test_params();
         let selector = MrwSelector::new(params);
 
+        // Message features at 0 for p-adic closeness to parents
         let message_features = AdicFeatures::new(vec![
-            AxisPhi::new(0, QpDigits::from_u64(10, 3, 5)),
-            AxisPhi::new(1, QpDigits::from_u64(20, 3, 5)),
-            AxisPhi::new(2, QpDigits::from_u64(30, 3, 5)),
+            AxisPhi::new(0, QpDigits::from_u64(0, 3, 5)),
+            AxisPhi::new(1, QpDigits::from_u64(0, 3, 5)),
+            AxisPhi::new(2, QpDigits::from_u64(0, 3, 5)),
         ]);
 
+        // Parents with features at 0 to satisfy C1 (vp(diff) = infinity >= rho)
+        // Different axis 2 values give C2 diversity
         let tips = vec![
-            create_test_candidate(1, vec![11, 21, 31]),
-            create_test_candidate(2, vec![12, 22, 32]),
-            create_test_candidate(3, vec![13, 23, 33]),
-            create_test_candidate(4, vec![14, 24, 34]),
-            create_test_candidate(5, vec![15, 25, 35]),
+            create_test_candidate(1, vec![0, 0, 0]),
+            create_test_candidate(2, vec![0, 0, 5]), // vp(5-0) = 1 >= rho[2]=1
+            create_test_candidate(3, vec![0, 0, 10]), // vp(10-0) = 1 >= rho[2]=1
+            create_test_candidate(4, vec![0, 0, 15]),
+            create_test_candidate(5, vec![0, 0, 20]),
         ];
 
         let weight_calc = WeightCalculator::new(1.0, 0.5, 1.0);
@@ -102,16 +109,18 @@ mod tests {
         let params = create_test_params();
         let selector = MrwSelector::new(params);
 
+        // Message features at 0 to be p-adically close to parents
         let message_features = AdicFeatures::new(vec![
-            AxisPhi::new(0, QpDigits::from_u64(10, 3, 5)),
-            AxisPhi::new(1, QpDigits::from_u64(20, 3, 5)),
-            AxisPhi::new(2, QpDigits::from_u64(30, 3, 5)),
+            AxisPhi::new(0, QpDigits::from_u64(0, 3, 5)),
+            AxisPhi::new(1, QpDigits::from_u64(0, 3, 5)),
+            AxisPhi::new(2, QpDigits::from_u64(0, 3, 5)),
         ]);
 
         // Only 2 tips when we need d+1=4
+        // Per paper spec, duplicate parents are NOT allowed, so this should fail
         let tips = vec![
-            create_test_candidate(1, vec![11, 21, 31]),
-            create_test_candidate(2, vec![12, 22, 32]),
+            create_test_candidate(1, vec![0, 0, 0]),
+            create_test_candidate(2, vec![0, 0, 0]),
         ];
 
         let weight_calc = WeightCalculator::new(1.0, 0.5, 1.0);
@@ -119,10 +128,9 @@ mod tests {
         let result = selector
             .select_parents(&message_features, tips, &weight_calc)
             .await;
-        // With bootstrap mode, this should now succeed by repeating tips
-        assert!(result.is_ok());
-        let (selected, _trace) = result.unwrap();
-        assert_eq!(selected.len(), 4); // Should have d+1 parents
+        // With strict C1-C3 validation and no duplicate parents allowed,
+        // insufficient tips should now fail (can't manufacture more parents)
+        assert!(result.is_err());
     }
 
     #[test]
@@ -141,18 +149,20 @@ mod tests {
         let params = create_test_params();
         let selector = MrwSelector::new(params);
 
+        // Message features at 0 for p-adic closeness
         let message_features = AdicFeatures::new(vec![
-            AxisPhi::new(0, QpDigits::from_u64(10, 3, 5)),
-            AxisPhi::new(1, QpDigits::from_u64(20, 3, 5)),
-            AxisPhi::new(2, QpDigits::from_u64(30, 3, 5)),
+            AxisPhi::new(0, QpDigits::from_u64(0, 3, 5)),
+            AxisPhi::new(1, QpDigits::from_u64(0, 3, 5)),
+            AxisPhi::new(2, QpDigits::from_u64(0, 3, 5)),
         ]);
 
+        // Parents with features at 0 to satisfy C1
         let mut tips = vec![
-            create_test_candidate(1, vec![11, 21, 31]),
-            create_test_candidate(2, vec![12, 22, 32]),
-            create_test_candidate(3, vec![13, 23, 33]),
-            create_test_candidate(4, vec![14, 24, 34]),
-            create_test_candidate(5, vec![15, 25, 35]),
+            create_test_candidate(1, vec![0, 0, 0]),
+            create_test_candidate(2, vec![0, 0, 5]),
+            create_test_candidate(3, vec![0, 0, 10]),
+            create_test_candidate(4, vec![0, 0, 15]),
+            create_test_candidate(5, vec![0, 0, 20]),
         ];
 
         // Add conflict penalty to some candidates

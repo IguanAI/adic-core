@@ -42,9 +42,9 @@ async fn test_five_node_bls_governance_receipt() {
         .expect("Failed to start signature collection");
 
     // Phase 3: Each committee member signs the receipt
-    for i in 0..5 {
+    for (i, sk_share) in sk_shares.iter().enumerate().take(5) {
         let share = signer
-            .sign_share(&sk_shares[i], i, message_bytes, dst::GOV_RECEIPT)
+            .sign_share(sk_share, i, message_bytes, dst::GOV_RECEIPT)
             .expect("Failed to create signature share");
 
         let share_msg = GovernanceMessage::SignatureShare {
@@ -141,9 +141,9 @@ async fn test_bls_threshold_with_byzantine_faults() {
         .unwrap();
 
     // Only 3 honest nodes submit shares (2 Byzantine nodes offline/malicious)
-    for i in 0..3 {
+    for (i, sk_share) in sk_shares.iter().enumerate().take(3) {
         let share = signer
-            .sign_share(&sk_shares[i], i, receipt_message, dst::GOV_RECEIPT)
+            .sign_share(sk_share, i, receipt_message, dst::GOV_RECEIPT)
             .unwrap();
 
         protocol
@@ -195,12 +195,12 @@ async fn test_concurrent_governance_receipts() {
     }
 
     // Submit shares for both proposals
-    for i in 0..3 {
+    for (i, sk_share) in sk_shares.iter().enumerate().take(3) {
         let share_a = signer
-            .sign_share(&sk_shares[i], i, message_a, dst::GOV_RECEIPT)
+            .sign_share(sk_share, i, message_a, dst::GOV_RECEIPT)
             .unwrap();
         let share_b = signer
-            .sign_share(&sk_shares[i], i, message_b, dst::GOV_RECEIPT)
+            .sign_share(sk_share, i, message_b, dst::GOV_RECEIPT)
             .unwrap();
 
         protocol

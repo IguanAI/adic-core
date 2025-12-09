@@ -1,13 +1,16 @@
-use crate::storage::{EconomicsStorage, TransactionRecord};
-use crate::types::{AccountAddress, AdicAmount};
+use std::{collections::HashMap, sync::Arc};
+
 use anyhow::{bail, Result};
 use blake3;
 use chrono::Utc;
 use hex;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
+
+use crate::{
+    storage::{EconomicsStorage, TransactionRecord},
+    types::{AccountAddress, AdicAmount},
+};
 
 #[derive(Debug, Clone)]
 pub struct AccountInfo {
@@ -616,8 +619,8 @@ impl BalanceManager {
             bail!("Invalid address length");
         }
 
-        let from_addr = AccountAddress::from_bytes(from.try_into().unwrap());
-        let to_addr = AccountAddress::from_bytes(to.try_into().unwrap());
+        let from_addr = AccountAddress::from_bytes(from.try_into().expect("length verified above"));
+        let to_addr = AccountAddress::from_bytes(to.try_into().expect("length verified above"));
 
         // Check addresses are different
         if from_addr == to_addr {
@@ -670,8 +673,8 @@ impl BalanceManager {
             bail!("Invalid address length");
         }
 
-        let from_addr = AccountAddress::from_bytes(from.try_into().unwrap());
-        let to_addr = AccountAddress::from_bytes(to.try_into().unwrap());
+        let from_addr = AccountAddress::from_bytes(from.try_into().expect("length verified above"));
+        let to_addr = AccountAddress::from_bytes(to.try_into().expect("length verified above"));
         let transfer_amount = AdicAmount::from_base_units(amount);
 
         info!(

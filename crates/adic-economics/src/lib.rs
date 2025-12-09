@@ -18,8 +18,9 @@ pub use types::{AccountAddress, AdicAmount, AllocationConfig, EmissionSchedule, 
 // Export TokenomicsEngine as an alias to EconomicsEngine
 pub type TokenomicsEngine = EconomicsEngine;
 
-use anyhow::Result;
 use std::sync::Arc;
+
+use anyhow::Result;
 
 pub struct EconomicsEngine {
     pub supply: Arc<TokenSupply>,
@@ -70,8 +71,17 @@ impl EconomicsEngine {
 
 impl EconomicsEngine {
     pub async fn new(storage: Arc<dyn storage::EconomicsStorage>) -> Result<Self> {
-        let supply = Arc::new(TokenSupply::new());
         let balances = Arc::new(BalanceManager::new(storage.clone()));
+        Self::new_with_balance_manager(storage, balances).await
+    }
+
+    /// Create EconomicsEngine with a shared BalanceManager (Yellow Paper §6.1)
+    /// This allows consensus and economics to share the same balance ledger
+    pub async fn new_with_balance_manager(
+        storage: Arc<dyn storage::EconomicsStorage>,
+        balances: Arc<BalanceManager>,
+    ) -> Result<Self> {
+        let supply = Arc::new(TokenSupply::new());
         let treasury = Arc::new(TreasuryManager::new(balances.clone()));
         let emission = Arc::new(EmissionController::new(supply.clone(), balances.clone()));
         // Set up default multisig keys for genesis

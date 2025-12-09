@@ -10,15 +10,19 @@
 //! 3. Coordinator collects t-of-n signature shares
 //! 4. Aggregates shares into final threshold signature using BLSThresholdSigner
 
-use crate::{DKGManager, PoUWError, Result};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
 use adic_crypto::{BLSSignature, BLSSignatureShare, BLSThresholdSigner};
 use adic_types::PublicKey;
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 use threshold_crypto::PublicKeySet;
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
+
+use crate::{DKGManager, PoUWError, Result};
 
 /// Domain Separation Tags per PoUW specification
 pub const DST_COMMITTEE_CERT: &[u8] = b"ADIC-PoUW-COMMITTEE-v1";
@@ -454,8 +458,9 @@ pub struct SigningStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_crypto::ThresholdConfig;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_signing_flow() {

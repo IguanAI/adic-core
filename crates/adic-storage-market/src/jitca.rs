@@ -8,11 +8,15 @@
 //! - Provider collateral is sufficient
 //! - Deal parameters satisfy market constraints
 
-use crate::error::{Result, StorageMarketError};
-use crate::types::{Hash, ProviderAcceptance, StorageDeal, StorageDealIntent, StorageDealStatus};
-use adic_economics::{AccountAddress, AdicAmount, BalanceManager};
 use std::sync::Arc;
+
+use adic_economics::{AccountAddress, AdicAmount, BalanceManager};
 use tokio::sync::RwLock;
+
+use crate::{
+    error::{Result, StorageMarketError},
+    types::{Hash, ProviderAcceptance, StorageDeal, StorageDealIntent, StorageDealStatus},
+};
 
 /// Configuration for JITCA compilation
 #[derive(Debug, Clone)]

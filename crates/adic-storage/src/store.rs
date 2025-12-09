@@ -1,7 +1,9 @@
-use crate::backend::{Result, StorageBackend, StorageError, StorageStats};
-use adic_types::{AdicMessage, MessageId, PublicKey};
 use std::sync::Arc;
+
+use adic_types::{AdicMessage, MessageId, PublicKey};
 use tracing::info;
+
+use crate::backend::{Result, StorageBackend, StorageError, StorageStats};
 
 /// Configuration for storage engine
 #[derive(Debug, Clone)]
@@ -403,11 +405,11 @@ impl StorageEngine {
         limit: usize,
     ) -> Result<Vec<AdicMessage>> {
         // Get the checkpoint message first to get its timestamp
-        let checkpoint_msg = self.get_message(checkpoint).await?;
-        if checkpoint_msg.is_none() {
-            return Ok(Vec::new());
-        }
-        let checkpoint_time = checkpoint_msg.unwrap().meta.timestamp;
+        let checkpoint_msg = match self.get_message(checkpoint).await? {
+            Some(msg) => msg,
+            None => return Ok(Vec::new()),
+        };
+        let checkpoint_time = checkpoint_msg.meta.timestamp;
         let checkpoint_millis = checkpoint_time.timestamp_millis();
 
         // Use optimized backend method to get message IDs after the timestamp
@@ -770,9 +772,10 @@ impl StorageEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, QpDigits};
     use chrono::Utc;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_storage_engine() {

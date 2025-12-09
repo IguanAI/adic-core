@@ -1,7 +1,9 @@
-use crate::{QuorumError, QuorumResult, QuorumVote, Result};
-use adic_types::PublicKey;
 use std::collections::HashSet;
+
+use adic_types::PublicKey;
 use tracing::{debug, info};
+
+use crate::{QuorumError, QuorumResult, QuorumVote, Result};
 
 /// Voting result
 #[derive(Debug, Clone)]
@@ -154,9 +156,10 @@ impl QuorumVerifier {
 
 #[cfg(test)]
 mod tests {
+    use adic_types::PublicKey;
+
     use super::*;
     use crate::types::{QuorumMember, SimpleQuorumVote, VoteType};
-    use adic_types::PublicKey;
 
     fn make_quorum_member(id: u8) -> QuorumMember {
         QuorumMember {

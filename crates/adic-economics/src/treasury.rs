@@ -1,11 +1,17 @@
-use crate::balance::BalanceManager;
-use crate::types::{AccountAddress, AdicAmount};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
 use anyhow::{bail, Result};
 use blake3::Hasher;
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
+
+use crate::{
+    balance::BalanceManager,
+    types::{AccountAddress, AdicAmount},
+};
 
 #[derive(Debug, Clone)]
 pub struct MultisigConfig {

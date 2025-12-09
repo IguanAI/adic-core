@@ -1,10 +1,12 @@
-use hickory_resolver::config::{ResolverConfig, ResolverOpts};
-use hickory_resolver::TokioAsyncResolver;
-use libp2p::Multiaddr;
 use std::sync::Arc;
-use tracing::{debug, info, warn};
 
 use adic_types::{AdicError, Result};
+use hickory_resolver::{
+    config::{ResolverConfig, ResolverOpts},
+    TokioAsyncResolver,
+};
+use libp2p::Multiaddr;
+use tracing::{debug, info, warn};
 
 /// DNS-based seed discovery for finding bootstrap nodes
 pub struct DnsSeedDiscovery {

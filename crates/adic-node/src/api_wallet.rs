@@ -1,11 +1,13 @@
-use crate::node::AdicNode;
+use std::sync::Arc;
+
 use adic_economics::AdicAmount;
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Json, Response},
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+
+use crate::node::AdicNode;
 
 #[derive(Serialize)]
 pub struct WalletInfo {

@@ -3,12 +3,13 @@
 //! Tests the complete lifecycle of storage deals from intent publication
 //! through proof submission to deal completion.
 
+use std::sync::Arc;
+
 use adic_challenges::{ChallengeConfig, ChallengeWindowManager};
 use adic_consensus::ReputationTracker;
 use adic_economics::{AccountAddress, AdicAmount, BalanceManager};
 use adic_storage_market::*;
 use adic_vrf::VRFService;
-use std::sync::Arc;
 
 /// Test fixture for storage market integration tests
 struct MarketFixture {
@@ -26,8 +27,10 @@ impl MarketFixture {
         let rep_tracker = Arc::new(ReputationTracker::new(0.9));
 
         // Disable reputation checks for tests
-        let mut intent_config = IntentConfig::default();
-        intent_config.min_client_reputation = 0.0;
+        let intent_config = IntentConfig {
+            min_client_reputation: 0.0,
+            ..Default::default()
+        };
 
         let intent_manager = Arc::new(IntentManager::new(
             intent_config,
@@ -146,7 +149,7 @@ async fn test_full_deal_lifecycle() {
         .await
         .unwrap();
 
-    println!("✓ Intent published: {}", hex::encode(&intent_id));
+    println!("✓ Intent published: {}", hex::encode(intent_id));
 
     // 2. Finalize intent (required before acceptance)
     fixture
@@ -173,7 +176,7 @@ async fn test_full_deal_lifecycle() {
         .await
         .unwrap();
 
-    println!("✓ Acceptance submitted: {}", hex::encode(&acceptance_id));
+    println!("✓ Acceptance submitted: {}", hex::encode(acceptance_id));
 
     // 4. Finalize acceptance
     fixture
@@ -565,7 +568,7 @@ async fn test_market_statistics() {
         intent.data_cid[0] = i as u8;
 
         let intent_id = fixture.coordinator.publish_intent(intent).await.unwrap();
-        println!("✓ Intent {} published: {}", i + 1, hex::encode(&intent_id));
+        println!("✓ Intent {} published: {}", i + 1, hex::encode(intent_id));
     }
 
     let stats = fixture.coordinator.get_market_stats().await;

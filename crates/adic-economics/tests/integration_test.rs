@@ -1,7 +1,8 @@
+use std::sync::Arc;
+
 use adic_economics::{
     storage::MemoryStorage, AccountAddress, AdicAmount, EconomicsEngine, EmissionSchedule,
 };
-use std::sync::Arc;
 
 #[tokio::test]
 async fn test_complete_tokenomics_lifecycle() {

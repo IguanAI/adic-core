@@ -1,13 +1,13 @@
-use crate::types::{AccountAddress, AdicAmount};
+use std::{collections::HashMap, sync::Arc, time::Instant};
+
 use anyhow::Result;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Instant;
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
+
+use crate::types::{AccountAddress, AdicAmount};
 
 // Transaction record for history tracking
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -702,19 +702,20 @@ impl EconomicsStorage for RocksDbStorage {
         let mut transactions = Vec::new();
         let addr_hex = hex::encode(address.as_bytes());
 
-        // Get transactions where address is sender
-        let from_prefix = format!("tx_from:{}:", addr_hex);
-        let from_iter = self.db.iterator(rocksdb::IteratorMode::From(
-            from_prefix.as_bytes(),
+        // Get transactions involving this address (either as sender or receiver)
+        // The index format is: tx_by_addr:{address}:{timestamp}:{tx_hash}
+        let addr_prefix = format!("tx_by_addr:{}:", addr_hex);
+        let iter = self.db.iterator(rocksdb::IteratorMode::From(
+            addr_prefix.as_bytes(),
             rocksdb::Direction::Forward,
         ));
 
-        for item in from_iter {
+        for item in iter {
             let (key, value) = item?;
             let key_str = String::from_utf8_lossy(&key);
 
             // Check if key still matches our prefix
-            if !key_str.starts_with(&from_prefix) {
+            if !key_str.starts_with(&addr_prefix) {
                 break;
             }
 
@@ -724,35 +725,11 @@ impl EconomicsStorage for RocksDbStorage {
 
             if let Some(tx_data) = self.db.get(tx_key.as_bytes())? {
                 if let Ok(tx) = serde_json::from_slice::<TransactionRecord>(&tx_data) {
-                    transactions.push(tx);
-                }
-            }
-        }
-
-        // Get transactions where address is receiver
-        let to_prefix = format!("tx_to:{}:", addr_hex);
-        let to_iter = self.db.iterator(rocksdb::IteratorMode::From(
-            to_prefix.as_bytes(),
-            rocksdb::Direction::Forward,
-        ));
-
-        for item in to_iter {
-            let (key, value) = item?;
-            let key_str = String::from_utf8_lossy(&key);
-
-            // Check if key still matches our prefix
-            if !key_str.starts_with(&to_prefix) {
-                break;
-            }
-
-            // Load the actual transaction
-            let tx_hash = String::from_utf8_lossy(&value);
-            let tx_key = format!("tx:{}", tx_hash);
-
-            if let Some(tx_data) = self.db.get(tx_key.as_bytes())? {
-                if let Ok(tx) = serde_json::from_slice::<TransactionRecord>(&tx_data) {
-                    // Avoid duplicates if address is both sender and receiver
-                    if !transactions.iter().any(|t| t.tx_hash == tx.tx_hash) {
+                    // Avoid duplicates (in case address appears as both sender and receiver)
+                    if !transactions
+                        .iter()
+                        .any(|t: &TransactionRecord| t.tx_hash == tx.tx_hash)
+                    {
                         transactions.push(tx);
                     }
                 }
@@ -892,10 +869,10 @@ impl EconomicsStorage for RocksDbStorage {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[cfg(feature = "rocksdb")]
     use tempfile::TempDir;
+
+    use super::*;
 
     #[cfg(feature = "rocksdb")]
     async fn create_test_storage() -> RocksDbStorage {
@@ -905,7 +882,6 @@ mod tests {
 
     #[cfg(feature = "rocksdb")]
     #[tokio::test]
-    #[ignore] // Requires RocksDB feature properly compiled
     async fn test_record_transaction() {
         let storage = create_test_storage().await;
 
@@ -933,7 +909,6 @@ mod tests {
 
     #[cfg(feature = "rocksdb")]
     #[tokio::test]
-    #[ignore] // Requires RocksDB feature properly compiled
     async fn test_get_transaction_history() {
         let storage = create_test_storage().await;
 
@@ -981,7 +956,6 @@ mod tests {
 
     #[cfg(feature = "rocksdb")]
     #[tokio::test]
-    #[ignore] // Requires RocksDB feature properly compiled
     async fn test_transaction_indexing() {
         let storage = create_test_storage().await;
 
@@ -1006,7 +980,6 @@ mod tests {
 
     #[cfg(feature = "rocksdb")]
     #[tokio::test]
-    #[ignore] // Requires RocksDB feature properly compiled
     async fn test_concurrent_transactions() {
         let storage = Arc::new(create_test_storage().await);
 

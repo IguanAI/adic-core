@@ -3,11 +3,12 @@
 //! Implements reputation-weighted validation, conflict resolution verification,
 //! and finality certificate generation as specified in the whitepaper.
 
+use std::collections::{HashMap, HashSet};
+
 use adic_types::{AdicError, AdicMessage, MessageId, PublicKey, Result, Signature};
 use blake3::Hasher;
 use ed25519_dalek::{Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
 
 /// Reputation-weighted consensus validator
 pub struct ConsensusValidator {
@@ -47,7 +48,7 @@ impl ConsensusValidator {
         let min_rep = signatures
             .iter()
             .map(|(pk, _)| self.get_reputation(pk))
-            .min_by(|a, b| a.partial_cmp(b).unwrap())
+            .min_by(|a, b| a.total_cmp(b))
             .unwrap_or(0.0);
 
         if min_rep < self.r_min {
@@ -183,7 +184,7 @@ impl ConflictResolver {
         self.conflict_sets.get(conflict_id).and_then(|cs| {
             cs.supports
                 .iter()
-                .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+                .max_by(|(_, a), (_, b)| a.total_cmp(b))
                 .map(|(id, _)| *id)
         })
     }

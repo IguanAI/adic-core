@@ -1,5 +1,5 @@
-use crate::genesis::{account_address_from_hex, GenesisConfig};
-use crate::wallet::NodeWallet;
+use std::{collections::HashMap, sync::Arc};
+
 use adic_consensus::ConsensusEngine;
 use adic_economics::{AdicAmount, BalanceManager};
 use adic_finality::{FinalityConfig, FinalityEngine};
@@ -10,9 +10,12 @@ use adic_types::{
 };
 use anyhow::Result;
 use chrono::Utc;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tracing::info;
+
+use crate::{
+    genesis::{account_address_from_hex, GenesisConfig},
+    wallet::NodeWallet,
+};
 
 /// Run a local test with the specified number of messages
 pub async fn run_local_test(count: usize) -> Result<()> {
@@ -26,7 +29,10 @@ pub async fn run_local_test(count: usize) -> Result<()> {
     let storage = Arc::new(StorageEngine::new(storage_config)?);
 
     // Create consensus engine
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
 
     // Create MRW engine
     let mrw = MrwEngine::new(params.clone());
@@ -203,9 +209,12 @@ pub async fn run_local_test(count: usize) -> Result<()> {
             }
 
             // Add to finality engine
+            // Use configured rho per axis for diversity tracking (not hardcoded 3)
             let mut ball_ids = HashMap::new();
             for axis_phi in &message.features.phi {
-                ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(3));
+                let axis_idx = axis_phi.axis.0 as usize;
+                let rho = params.rho.get(axis_idx).copied().unwrap_or(2) as usize;
+                ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
             }
 
             finality

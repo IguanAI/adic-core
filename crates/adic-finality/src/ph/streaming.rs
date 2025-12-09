@@ -18,14 +18,18 @@
 //! Complexity: O(k·n) where k = new messages, n = existing simplices
 //! Amortized: O(n) per message (vs O(n²-n³) batch)
 
-use super::adic_complex::AdicComplexBuilder;
-use super::matrix::BoundaryMatrix;
-use super::persistence::{PersistenceData, PersistenceDiagram};
-use super::reduction::ReductionResult;
-use super::simplex::{SimplexId, SimplicialComplex};
-use adic_types::AdicMessage;
 use std::collections::{HashMap, VecDeque};
+
+use adic_types::AdicMessage;
 use tracing::{debug, info};
+
+use super::{
+    adic_complex::AdicComplexBuilder,
+    matrix::BoundaryMatrix,
+    persistence::{PersistenceData, PersistenceDiagram},
+    reduction::ReductionResult,
+    simplex::{SimplexId, SimplicialComplex},
+};
 
 /// Weight type for simplices (filtration values)
 pub type Weight = f64;
@@ -70,7 +74,10 @@ pub struct StreamingPersistence {
     max_snapshots: usize,
     dimension: usize,
     radius: usize,
-    axis: usize,
+    /// Axes to use for ball computation (multi-axis per paper)
+    axes: Vec<u32>,
+    /// Per-axis ball radii from AdicParams
+    rho: Vec<u32>,
 
     /// Metrics
     total_incremental_reductions: usize,
@@ -80,8 +87,8 @@ pub struct StreamingPersistence {
 impl StreamingPersistence {
     const DEFAULT_MAX_SNAPSHOTS: usize = 10;
 
-    /// Create a new streaming persistence engine
-    pub fn new(dimension: usize, radius: usize, axis: usize) -> Self {
+    /// Create a new streaming persistence engine with multi-axis support
+    pub fn new(dimension: usize, radius: usize, axes: Vec<u32>, rho: Vec<u32>) -> Self {
         Self {
             complex: SimplicialComplex::new(),
             matrix: BoundaryMatrix::from_complex(&SimplicialComplex::new()),
@@ -96,7 +103,8 @@ impl StreamingPersistence {
             max_snapshots: Self::DEFAULT_MAX_SNAPSHOTS,
             dimension,
             radius,
-            axis,
+            axes,
+            rho,
             total_incremental_reductions: 0,
             total_xor_operations: 0,
         }
@@ -140,10 +148,15 @@ impl StreamingPersistence {
             "🔄 Adding messages to streaming persistence"
         );
 
-        // 1. Build new simplices from messages
+        // 1. Build new simplices from messages using multi-axis ball membership
         let mut builder = AdicComplexBuilder::new();
-        let new_complex =
-            builder.build_from_messages(messages, self.axis as u32, self.radius, self.dimension);
+        let new_complex = builder.build_from_messages_multi_axis(
+            messages,
+            &self.axes,
+            &self.rho,
+            self.radius,
+            self.dimension,
+        );
 
         let new_simplices_count = new_complex.num_simplices();
         if new_simplices_count == 0 {
@@ -352,9 +365,10 @@ pub struct StreamingMetrics {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_crypto::Keypair;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, QpDigits, DEFAULT_P, DEFAULT_PRECISION};
+
+    use super::*;
 
     fn create_test_message(value: u64, keypair: &Keypair) -> AdicMessage {
         let features = AdicFeatures::new(vec![AxisPhi::new(
@@ -379,7 +393,7 @@ mod tests {
 
     #[test]
     fn test_streaming_creation() {
-        let streaming = StreamingPersistence::new(2, 5, 0);
+        let streaming = StreamingPersistence::new(2, 5, vec![0], vec![2]);
         assert_eq!(streaming.num_simplices(), 0);
         assert_eq!(streaming.snapshots().len(), 0);
     }
@@ -387,7 +401,7 @@ mod tests {
     #[test]
     fn test_incremental_additions() {
         // Use smaller radius to ensure simplices are created
-        let mut streaming = StreamingPersistence::new(2, 5, 0);
+        let mut streaming = StreamingPersistence::new(2, 5, vec![0], vec![2]);
         let keypair = Keypair::generate();
 
         // Add first batch - use identical values to ensure they're in same p-adic ball
@@ -427,7 +441,7 @@ mod tests {
 
     #[test]
     fn test_snapshot_management() {
-        let mut streaming = StreamingPersistence::new(2, 5, 0);
+        let mut streaming = StreamingPersistence::new(2, 5, vec![0], vec![2]);
         let keypair = Keypair::generate();
 
         // Add messages for multiple rounds - use identical values for same ball
@@ -451,7 +465,7 @@ mod tests {
 
     #[test]
     fn test_metrics() {
-        let mut streaming = StreamingPersistence::new(2, 5, 0);
+        let mut streaming = StreamingPersistence::new(2, 5, vec![0], vec![2]);
         let keypair = Keypair::generate();
 
         // Use identical values to ensure simplices are created
@@ -467,7 +481,7 @@ mod tests {
 
     #[test]
     fn test_reset() {
-        let mut streaming = StreamingPersistence::new(2, 5, 0);
+        let mut streaming = StreamingPersistence::new(2, 5, vec![0], vec![2]);
         let keypair = Keypair::generate();
 
         // Use identical values to ensure simplices are created

@@ -1,9 +1,22 @@
+use std::sync::Arc;
+
 use adic_consensus::DepositManager;
 use adic_types::PublicKey;
 use async_trait::async_trait;
+use chrono::Utc;
 use libp2p::PeerId;
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+
+use crate::transport::{PowChallengeMessage, PowResponse};
+
+/// Default challenge expiration time in seconds
+const DEFAULT_CHALLENGE_EXPIRATION_SECS: i64 = 30;
+
+/// Base PoW difficulty (leading zero bits)
+const BASE_POW_DIFFICULTY: u8 = 8;
+
+/// Maximum PoW difficulty (leading zero bits)
+const MAX_POW_DIFFICULTY: u8 = 20;
 
 #[async_trait]
 pub trait DepositVerifier: Send + Sync {
@@ -27,18 +40,23 @@ impl RealDepositVerifier {
     pub fn new(deposit_manager: Arc<DepositManager>) -> Self {
         Self {
             deposit_manager,
-            pow_difficulty: 3, // Require 3 leading zero bits in hash
+            pow_difficulty: BASE_POW_DIFFICULTY,
         }
     }
 
     pub fn with_difficulty(deposit_manager: Arc<DepositManager>, difficulty: u8) -> Self {
         Self {
             deposit_manager,
-            pow_difficulty: difficulty,
+            pow_difficulty: difficulty.min(MAX_POW_DIFFICULTY),
         }
     }
 
     fn verify_pow_hash(&self, hash: &[u8]) -> bool {
+        Self::verify_pow_hash_with_difficulty(hash, self.pow_difficulty)
+    }
+
+    /// Verify a hash meets a specific difficulty requirement
+    fn verify_pow_hash_with_difficulty(hash: &[u8], difficulty: u8) -> bool {
         if hash.is_empty() {
             return false;
         }
@@ -55,7 +73,181 @@ impl RealDepositVerifier {
             }
         }
 
-        zero_bits >= self.pow_difficulty
+        zero_bits >= difficulty
+    }
+
+    /// Calculate adaptive PoW difficulty based on network conditions
+    ///
+    /// Scales difficulty based on:
+    /// - Network saturation (connected peers / max peers)
+    /// - Recent connection rate (anti-DoS)
+    pub fn calculate_adaptive_difficulty(
+        connected_peers: usize,
+        max_peers: usize,
+        recent_connection_rate: f64,
+    ) -> u8 {
+        // Calculate network saturation (0.0 to 1.0)
+        let saturation = if max_peers > 0 {
+            (connected_peers as f64 / max_peers as f64).min(1.0)
+        } else {
+            0.0
+        };
+
+        // Additional difficulty based on high connection rate (anti-DoS)
+        let rate_penalty = if recent_connection_rate > 10.0 {
+            4u8 // +4 bits if high connection rate
+        } else if recent_connection_rate > 5.0 {
+            2u8 // +2 bits if moderate connection rate
+        } else {
+            0u8
+        };
+
+        // Scale difficulty: base + (8 * saturation) + rate_penalty
+        // At full saturation with no rate penalty: 8 + 8 = 16 bits
+        // At full saturation with high rate: 8 + 8 + 4 = 20 bits
+        let scaled_difficulty = BASE_POW_DIFFICULTY + (8.0 * saturation) as u8 + rate_penalty;
+
+        scaled_difficulty.min(MAX_POW_DIFFICULTY)
+    }
+
+    /// Generate a signed PoW challenge message
+    ///
+    /// The challenge is signed by the responder to prevent replay attacks.
+    /// The signature binds the challenge to the responder's identity.
+    pub fn generate_signed_pow_challenge(
+        &self,
+        responder_keypair: &adic_crypto::Keypair,
+        difficulty: u8,
+    ) -> PowChallengeMessage {
+        use rand::Rng;
+        let mut rng = rand::thread_rng();
+
+        // Generate 32-byte random challenge
+        let mut challenge = vec![0u8; 32];
+        rng.fill(&mut challenge[..]);
+
+        // Set expiration time
+        let expires_at = Utc::now().timestamp() + DEFAULT_CHALLENGE_EXPIRATION_SECS;
+
+        // Create message to sign: challenge || difficulty || expires_at
+        let mut sign_data = challenge.clone();
+        sign_data.push(difficulty);
+        sign_data.extend_from_slice(&expires_at.to_be_bytes());
+
+        // Sign the challenge data
+        let signature = responder_keypair.sign(&sign_data);
+        let responder_public_key = responder_keypair.public_key().as_bytes().to_vec();
+
+        PowChallengeMessage {
+            challenge,
+            difficulty,
+            expires_at,
+            responder_signature: signature.as_bytes().to_vec(),
+            responder_public_key,
+        }
+    }
+
+    /// Verify a signed PoW challenge from a responder
+    ///
+    /// Checks:
+    /// 1. Challenge has not expired
+    /// 2. Signature is valid from the claimed public key
+    pub fn verify_signed_pow_challenge(challenge: &PowChallengeMessage) -> bool {
+        // Check expiration
+        let now = Utc::now().timestamp();
+        if now > challenge.expires_at {
+            tracing::warn!(
+                expires_at = challenge.expires_at,
+                now = now,
+                "PoW challenge has expired"
+            );
+            return false;
+        }
+
+        // Verify signature length
+        if challenge.responder_signature.len() != 64 {
+            tracing::warn!("Invalid signature length in PoW challenge");
+            return false;
+        }
+
+        if challenge.responder_public_key.len() != 32 {
+            tracing::warn!("Invalid public key length in PoW challenge");
+            return false;
+        }
+
+        // Reconstruct signed message
+        let mut sign_data = challenge.challenge.clone();
+        sign_data.push(challenge.difficulty);
+        sign_data.extend_from_slice(&challenge.expires_at.to_be_bytes());
+
+        // Verify signature
+        let mut pk_bytes = [0u8; 32];
+        pk_bytes.copy_from_slice(&challenge.responder_public_key);
+
+        let mut sig_bytes = [0u8; 64];
+        sig_bytes.copy_from_slice(&challenge.responder_signature);
+
+        adic_crypto::standard_crypto::verify_signature(&pk_bytes, &sign_data, &sig_bytes).is_ok()
+    }
+
+    /// Verify a PoW response with expiration and difficulty checks
+    pub fn verify_pow_response_v2(
+        &self,
+        challenge: &PowChallengeMessage,
+        response: &PowResponse,
+    ) -> bool {
+        // Check challenge hasn't expired
+        let now = Utc::now().timestamp();
+        if now > challenge.expires_at {
+            tracing::warn!("PoW challenge expired during verification");
+            return false;
+        }
+
+        // Check challenge matches
+        if response.challenge != challenge.challenge {
+            tracing::warn!("PoW response challenge mismatch");
+            return false;
+        }
+
+        // Verify the hash
+        let mut hasher = Sha256::new();
+        hasher.update(&response.challenge);
+        hasher.update(response.nonce.to_be_bytes());
+        let computed_hash = hasher.finalize();
+
+        // Verify computed hash matches what was claimed
+        if response.computed_hash != computed_hash.as_slice() {
+            tracing::warn!("PoW response hash mismatch");
+            return false;
+        }
+
+        // Verify difficulty requirement
+        Self::verify_pow_hash_with_difficulty(&computed_hash, challenge.difficulty)
+    }
+
+    /// Compute a valid PoW nonce for a challenge
+    ///
+    /// Returns None if unable to find a valid nonce within max_iterations
+    pub fn compute_pow_nonce(
+        challenge: &[u8],
+        difficulty: u8,
+        max_iterations: u64,
+    ) -> Option<PowResponse> {
+        for nonce in 0..max_iterations {
+            let mut hasher = Sha256::new();
+            hasher.update(challenge);
+            hasher.update(nonce.to_be_bytes());
+            let hash = hasher.finalize();
+
+            if Self::verify_pow_hash_with_difficulty(&hash, difficulty) {
+                return Some(PowResponse {
+                    challenge: challenge.to_vec(),
+                    nonce,
+                    computed_hash: hash.to_vec(),
+                });
+            }
+        }
+        None
     }
 }
 
@@ -124,8 +316,9 @@ impl DepositVerifier for RealDepositVerifier {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_consensus::DEFAULT_DEPOSIT_AMOUNT;
+
+    use super::*;
 
     #[test]
     fn test_pow_hash_verification() {

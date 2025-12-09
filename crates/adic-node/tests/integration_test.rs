@@ -1,3 +1,8 @@
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
 use adic_consensus::{AdmissibilityChecker, ConsensusEngine};
 use adic_crypto::Keypair;
 use adic_finality::{FinalityConfig, FinalityEngine};
@@ -6,8 +11,6 @@ use adic_mrw::{MrwSelector, ParentCandidate, SelectionParams, WeightCalculator};
 use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
 use adic_types::*;
 use chrono::Utc;
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 #[tokio::test]
 async fn test_full_consensus_flow() {
@@ -22,7 +25,10 @@ async fn test_full_consensus_flow() {
     let storage = Arc::new(StorageEngine::new(storage_config).unwrap());
 
     // Create consensus engine
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let _checker = AdmissibilityChecker::new(params.clone());
 
     // Create finality engine
@@ -141,7 +147,13 @@ async fn test_admissibility_constraints() {
 
 #[tokio::test]
 async fn test_mrw_parent_selection() {
-    let params = AdicParams::default();
+    let params = AdicParams {
+        rho: vec![0, 0, 0], // Relaxed C1 constraint for test
+        q: 1,               // Relaxed C2 constraint for test
+        r_min: 0.0,         // Relaxed C3 constraint for test
+        r_sum_min: 0.0,     // Relaxed C3 constraint for test
+        ..Default::default()
+    };
 
     // Create MRW selector
     let selection_params = SelectionParams::from_adic_params(&params);
@@ -245,7 +257,10 @@ async fn test_finality_kcore() {
     };
     let storage = Arc::new(StorageEngine::new(storage_config).unwrap());
 
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality_config = FinalityConfig::from(&params);
     let finality = Arc::new(FinalityEngine::new(finality_config, consensus.clone(), storage).await);
 

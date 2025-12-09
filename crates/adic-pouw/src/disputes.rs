@@ -1,14 +1,17 @@
-use crate::error::{PoUWError, Result};
-use crate::types::{Dispute, DisputeEvidence, DisputeStatus, Hash, TaskId, WorkResult};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_challenges::{ChallengeConfig, ChallengeWindow};
 use adic_consensus::ReputationTracker;
 use adic_economics::types::AdicAmount;
 use adic_types::PublicKey;
 use chrono::Utc;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::info;
+
+use crate::{
+    error::{PoUWError, Result},
+    types::{Dispute, DisputeEvidence, DisputeStatus, Hash, TaskId, WorkResult},
+};
 
 /// Manages disputes and challenges for PoUW tasks
 pub struct DisputeManager {
@@ -504,10 +507,10 @@ pub struct DisputeStats {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::types::ExecutionProof;
-    use crate::ExecutionMetrics;
     use chrono::Utc;
+
+    use super::*;
+    use crate::{types::ExecutionProof, ExecutionMetrics};
 
     fn create_test_work_result(output_cid: String) -> WorkResult {
         WorkResult {

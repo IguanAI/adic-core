@@ -19,6 +19,7 @@ impl MrwWeights {
     }
 }
 
+#[derive(Clone)]
 pub struct WeightCalculator {
     lambda: f64,
     alpha: f64, // Reputation exponent from PDF spec

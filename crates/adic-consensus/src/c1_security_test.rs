@@ -1,11 +1,12 @@
 // Security tests for C1 admissibility implementation
 // These tests verify that the implementation correctly enforces
 // that messages must be reasonably close to ALL parents, not just one.
-use crate::AdmissibilityChecker;
 use adic_types::{
     AdicFeatures, AdicMessage, AdicMeta, AdicParams, AxisPhi, MessageId, PublicKey, QpDigits,
 };
 use chrono::Utc;
+
+use crate::AdmissibilityChecker;
 
 #[cfg(test)]
 mod c1_security_tests {

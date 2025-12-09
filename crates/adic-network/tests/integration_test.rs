@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use adic_consensus::ConsensusEngine;
 use adic_crypto::Keypair as AdicKeypair;
 use adic_finality::{FinalityConfig, FinalityEngine};
@@ -5,7 +7,6 @@ use adic_network::{NetworkConfig, NetworkEngine};
 use adic_storage::{StorageConfig, StorageEngine};
 use adic_types::AdicParams;
 use libp2p::identity::Keypair;
-use std::sync::Arc;
 use tempfile::tempdir;
 
 #[tokio::test]
@@ -27,7 +28,10 @@ async fn test_network_engine_creation() {
     };
     let storage = Arc::new(StorageEngine::new(storage_config).unwrap());
     let params = AdicParams::default();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality = Arc::new(
         FinalityEngine::new(
             FinalityConfig::from(&params),
@@ -77,7 +81,10 @@ async fn test_network_start() {
     };
     let storage = Arc::new(StorageEngine::new(storage_config).unwrap());
     let params = AdicParams::default();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality = Arc::new(
         FinalityEngine::new(
             FinalityConfig::from(&params),
@@ -134,7 +141,10 @@ async fn test_message_broadcast() {
     };
     let storage = Arc::new(StorageEngine::new(storage_config).unwrap());
     let params = AdicParams::default();
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality = Arc::new(
         FinalityEngine::new(
             FinalityConfig::from(&params),

@@ -1,3 +1,8 @@
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
+
 use anyhow::{Context, Result};
 use axum::{
     body::Bytes,
@@ -7,10 +12,6 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-};
 use tracing::{debug, error, info, warn};
 
 /// Certificate Authority for testnet
@@ -99,8 +100,11 @@ impl CertificateAuthority {
         );
 
         // Verify CSR is valid
+        let csr_path_str = csr_path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("CSR path contains invalid UTF-8"))?;
         let verify_output = Command::new("openssl")
-            .args(["req", "-in", csr_path.to_str().unwrap(), "-noout", "-text"])
+            .args(["req", "-in", csr_path_str, "-noout", "-text"])
             .output()
             .context("Failed to verify CSR")?;
 
@@ -122,19 +126,30 @@ impl CertificateAuthority {
         }
 
         // Sign with copy_extensions to preserve all extensions from CSR (OpenSSL 3.0+)
+        let ca_cert_str = self
+            .ca_cert_path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("CA cert path contains invalid UTF-8"))?;
+        let ca_key_str = self
+            .ca_key_path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("CA key path contains invalid UTF-8"))?;
+        let cert_path_str = cert_path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("Cert path contains invalid UTF-8"))?;
         let sign_output = Command::new("openssl")
             .args([
                 "x509",
                 "-req",
                 "-in",
-                csr_path.to_str().unwrap(),
+                csr_path_str,
                 "-CA",
-                self.ca_cert_path.to_str().unwrap(),
+                ca_cert_str,
                 "-CAkey",
-                self.ca_key_path.to_str().unwrap(),
+                ca_key_str,
                 "-CAcreateserial",
                 "-out",
-                cert_path.to_str().unwrap(),
+                cert_path_str,
                 "-days",
                 "3650",
                 "-sha256",

@@ -3,8 +3,14 @@
 //! This module provides WebSocket endpoints for clients to subscribe to
 //! node events without polling. Clients can filter events by type and priority.
 
-use crate::events::{EventBus, EventPriority, NodeEvent};
-use crate::metrics::Metrics;
+use std::{
+    collections::HashSet,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+};
+
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -18,11 +24,13 @@ use futures_util::{
     SinkExt, StreamExt,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, error, info, warn};
+
+use crate::{
+    events::{EventBus, EventPriority, NodeEvent},
+    metrics::Metrics,
+};
 
 /// WebSocket connection pool manager
 /// Manages connection limits and tracks active connections
@@ -358,6 +366,7 @@ async fn handle_client_messages(
 }
 
 /// Handle event broadcasting to client
+#[allow(clippy::too_many_arguments)]
 async fn handle_events(
     mut sender: SplitSink<WebSocket, Message>,
     connection: &mut WsConnection,
@@ -555,8 +564,10 @@ mod tests {
 
     #[test]
     fn test_ws_connection_pool_concurrent() {
-        use std::sync::{Arc, Mutex};
-        use std::thread;
+        use std::{
+            sync::{Arc, Mutex},
+            thread,
+        };
 
         let pool = Arc::new(WsConnectionPool::new(10));
         let guards = Arc::new(Mutex::new(Vec::new()));

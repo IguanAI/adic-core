@@ -1,8 +1,10 @@
 #[cfg(test)]
 mod tests {
-    use crate::auth::*;
-    use axum::http::StatusCode;
     use std::time::Duration;
+
+    use axum::http::StatusCode;
+
+    use crate::auth::*;
 
     #[test]
     fn test_auth_config_default() {

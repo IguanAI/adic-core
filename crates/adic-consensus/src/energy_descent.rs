@@ -1,7 +1,10 @@
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
 use adic_storage::StorageEngine;
 use adic_types::{ConflictId, MessageId, Result};
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
 
@@ -35,6 +38,22 @@ pub struct ConflictEnergy {
     pub energy_history: Vec<f64>,
     /// Timestamp of last update
     pub last_update: i64,
+    /// Partition of conflict set for sign assignment (per Yellow Paper Section 4.3)
+    /// Messages in positive_set get sign +1, messages in negative_set get sign -1
+    pub positive_set: HashSet<MessageId>,
+    pub negative_set: HashSet<MessageId>,
+}
+
+/// Branch in a conflict - connected set of messages choosing one side
+/// Per Yellow Paper §4: Branches are identified by DAG reachability analysis
+#[derive(Debug, Clone)]
+pub struct ConflictBranch {
+    /// The original conflicting message (root of this branch)
+    pub root: MessageId,
+    /// All messages that exclusively descend from this root
+    pub members: HashSet<MessageId>,
+    /// Total accumulated support for this branch
+    pub total_support: f64,
 }
 
 impl ConflictEnergy {
@@ -46,11 +65,196 @@ impl ConflictEnergy {
             is_descending: false,
             energy_history: Vec::new(),
             last_update: chrono::Utc::now().timestamp(),
+            positive_set: HashSet::new(),
+            negative_set: HashSet::new(),
         }
     }
 
+    /// Partition conflict set by DAG branch analysis (Yellow Paper §4)
+    ///
+    /// Signs are assigned based on which branch accumulates more descendant support.
+    /// The winning branch (highest support) gets positive sign, others get negative.
+    /// This ensures energy descent is meaningful and adversary cannot game via IDs.
+    pub async fn partition_conflict_by_branch(
+        &mut self,
+        storage: &StorageEngine,
+        reputation: &ReputationTracker,
+        depth_cache: &Arc<RwLock<HashMap<MessageId, u32>>>,
+    ) {
+        // Get all conflict roots (the original conflicting messages)
+        let conflict_roots: Vec<MessageId> = self.support.keys().cloned().collect();
+
+        if conflict_roots.is_empty() {
+            return;
+        }
+
+        // Step 1: Identify branches via DAG reachability
+        let mut branches = self.identify_branches(&conflict_roots, storage).await;
+
+        // Step 2: Calculate total support for each branch
+        for branch in &mut branches {
+            let mut total = 0.0;
+            // Include the root's support
+            if let Some(&root_support) = self.support.get(&branch.root) {
+                total += root_support;
+            }
+            // Include all branch members' support
+            for member in &branch.members {
+                let support = self
+                    .calculate_support_cached(member, storage, reputation, depth_cache)
+                    .await;
+                total += support;
+            }
+            branch.total_support = total;
+        }
+
+        // Step 3: Sort branches by support (highest first)
+        branches.sort_by(|a, b| {
+            b.total_support
+                .partial_cmp(&a.total_support)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        // Step 4: Assign signs - winning branch = positive, others = negative
+        self.positive_set.clear();
+        self.negative_set.clear();
+
+        if let Some(winner) = branches.first() {
+            // Winning branch root goes positive
+            self.positive_set.insert(winner.root);
+            for member in &winner.members {
+                self.positive_set.insert(*member);
+            }
+        }
+        for branch in branches.iter().skip(1) {
+            // Losing branch roots go negative
+            self.negative_set.insert(branch.root);
+            for member in &branch.members {
+                self.negative_set.insert(*member);
+            }
+        }
+
+        debug!(
+            conflict_id = ?self.conflict_id,
+            branches_count = branches.len(),
+            positive_count = self.positive_set.len(),
+            negative_count = self.negative_set.len(),
+            winning_support = branches.first().map(|b| b.total_support).unwrap_or(0.0),
+            "⚡ Partitioned conflict by DAG branch support"
+        );
+    }
+
+    /// Identify branches by analyzing DAG reachability from each conflict root
+    async fn identify_branches(
+        &self,
+        conflict_roots: &[MessageId],
+        storage: &StorageEngine,
+    ) -> Vec<ConflictBranch> {
+        let mut branches = Vec::new();
+
+        for root in conflict_roots {
+            // Find all messages that descend from this root
+            // and don't also descend from any other conflict root
+            let exclusive_descendants = self
+                .get_exclusive_descendants(*root, conflict_roots, storage)
+                .await;
+
+            branches.push(ConflictBranch {
+                root: *root,
+                members: exclusive_descendants,
+                total_support: 0.0,
+            });
+        }
+
+        branches
+    }
+
+    /// Get descendants of a root that don't also descend from other conflict roots
+    /// This identifies messages that have "committed" to one branch of the conflict
+    async fn get_exclusive_descendants(
+        &self,
+        root: MessageId,
+        all_roots: &[MessageId],
+        storage: &StorageEngine,
+    ) -> HashSet<MessageId> {
+        let all_descendants = self.get_descendants(&root, storage).await;
+        let mut exclusive = HashSet::new();
+
+        for desc in all_descendants {
+            // Check if this descendant has any OTHER conflict root as ancestor
+            let mut reaches_other_root = false;
+            for other_root in all_roots {
+                if *other_root != root && self.is_ancestor_of(*other_root, &desc, storage).await {
+                    reaches_other_root = true;
+                    break;
+                }
+            }
+            // Only include if it doesn't reach any other conflict root
+            if !reaches_other_root {
+                exclusive.insert(desc);
+            }
+        }
+
+        exclusive
+    }
+
+    /// Check if `potential_ancestor` is an ancestor of `message_id` in the DAG
+    async fn is_ancestor_of(
+        &self,
+        potential_ancestor: MessageId,
+        message_id: &MessageId,
+        storage: &StorageEngine,
+    ) -> bool {
+        // BFS from message_id upward through parents
+        let mut queue = vec![*message_id];
+        let mut visited = HashSet::new();
+
+        while let Some(current) = queue.pop() {
+            if current == potential_ancestor {
+                return true;
+            }
+            if !visited.insert(current) {
+                continue;
+            }
+
+            if let Ok(parents) = storage.get_parents(&current).await {
+                for parent in parents {
+                    if !visited.contains(&parent) {
+                        queue.push(parent);
+                    }
+                }
+            }
+        }
+
+        false
+    }
+
+    /// Get sign for a message based on partition membership
+    ///
+    /// Returns +1 for positive_set, -1 for negative_set, 0 if not in conflict
+    pub fn get_sign(&self, message_id: &MessageId) -> i8 {
+        if self.positive_set.contains(message_id) {
+            1
+        } else if self.negative_set.contains(message_id) {
+            -1
+        } else {
+            0
+        }
+    }
+
+    /// Get all messages in the conflict set
+    pub fn get_conflict_members(&self) -> HashSet<MessageId> {
+        self.positive_set
+            .union(&self.negative_set)
+            .cloned()
+            .collect()
+    }
+
     /// Calculate support using cached depths when available
-    /// This is now a helper that calls into EnergyDescentTracker
+    ///
+    /// Per Yellow Paper Section 4: supp(z; C) = Σ_{y descends to z} R(y)/(1 + depth(y))
+    /// This sums over ALL descendants of z, weighted by reputation and depth.
+    /// The "; C" notation indicates "support of z within conflict C", not a filter.
     pub async fn calculate_support_cached(
         &self,
         message_id: &MessageId,
@@ -62,6 +266,7 @@ impl ConflictEnergy {
         let mut total_support = 0.0;
 
         for descendant_id in descendants {
+            // Per Yellow Paper §4: sum over ALL descendants (no conflict-set filter)
             if let Ok(Some(descendant_msg)) = storage.get_message(&descendant_id).await {
                 let rep = reputation.get_reputation(&descendant_msg.proposer_pk).await;
 
@@ -153,7 +358,10 @@ impl ConflictEnergy {
     }
 
     /// Update total energy using paper formula:
-    /// E = Σ_C |Σ_{z∈C} sgn(z) * supp(z; C)|
+    /// E = |Σ_{z∈C} sgn(z) * supp(z; C)|
+    ///
+    /// Per Yellow Paper Section 4.3: Signs are assigned based on explicit
+    /// partition membership, not winner-takes-all.
     pub fn update_energy(&mut self) {
         // Store previous energy for drift analysis
         if self.energy_history.len() >= 100 {
@@ -161,29 +369,18 @@ impl ConflictEnergy {
         }
         self.energy_history.push(self.total_energy);
 
-        // Calculate new energy
-        let mut signed_support = 0.0;
-        let mut max_support = 0.0;
-        let mut winner_id = None;
+        // Calculate new energy using partition-based signs
+        let mut signed_support = 0i64;
 
         for (msg_id, support) in &self.support {
-            if *support > max_support {
-                max_support = *support;
-                winner_id = Some(*msg_id);
+            // Get sign from partition membership (not winner-takes-all)
+            let sign = self.get_sign(msg_id);
+            if sign != 0 {
+                signed_support += (sign as i64) * (*support as i64);
             }
         }
 
-        // Assign signs: +1 for leader, -1 for others
-        for (msg_id, support) in &self.support {
-            let sign = if Some(*msg_id) == winner_id {
-                1.0
-            } else {
-                -1.0
-            };
-            signed_support += sign * support;
-        }
-
-        self.total_energy = signed_support.abs();
+        self.total_energy = signed_support.abs() as f64;
 
         // Check for negative drift
         self.check_drift();
@@ -202,7 +399,7 @@ impl ConflictEnergy {
     pub fn get_winner(&self) -> Option<MessageId> {
         self.support
             .iter()
-            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+            .max_by(|a, b| a.1.total_cmp(b.1))
             .map(|(id, _)| *id)
     }
 
@@ -287,11 +484,19 @@ impl EnergyDescentTracker {
         // Update or add support
         let old_support = conflict.support.insert(message_id, support).unwrap_or(0.0);
 
+        // Auto-partition by DAG branch analysis (Yellow Paper §4)
+        // This ensures positive_set and negative_set reflect actual branch support
+        conflict
+            .partition_conflict_by_branch(storage, reputation, &self.depth_cache)
+            .await;
+
         debug!(
             message_id = %message_id,
             conflict_id = ?conflict_id,
             old_support = format!("{:.4}", old_support),
             new_support = format!("{:.4}", support),
+            positive_count = conflict.positive_set.len(),
+            negative_count = conflict.negative_set.len(),
             "⚡ Updated conflict support"
         );
 
@@ -301,8 +506,11 @@ impl EnergyDescentTracker {
         Ok(())
     }
 
-    /// Calculate expected drift per paper Appendix B
+    /// Calculate expected drift per paper Appendix B (heuristic fallback)
     /// E[E(t+1) - E(t) | X_t] ≤ -c * 1_{E(t) > δ}
+    ///
+    /// Note: This is a heuristic approximation. For paper-accurate drift,
+    /// use `calculate_probabilistic_drift()` with MRW weights.
     pub async fn calculate_expected_drift(&self, conflict_id: &ConflictId) -> f64 {
         let delta = *self.delta.read().await;
         let c = *self.c.read().await;
@@ -326,6 +534,153 @@ impl EnergyDescentTracker {
         }
 
         0.0
+    }
+
+    /// Calculate probabilistic drift using MRW transition weights
+    ///
+    /// Per Yellow Paper §4, Conjecture 4.1:
+    /// E[E(t+1) − E(t) | Ft] ≤ −c · 1{E(t) > δ}
+    ///
+    /// The probabilistic drift is computed using MRW transition probabilities:
+    /// E[ΔE] ≈ -(winner_support - loser_support) * P(winner_selected) * mu
+    ///
+    /// # Arguments
+    /// * `conflict_id` - The conflict to analyze
+    /// * `mrw_weights` - Map of message IDs to their MRW selection weights
+    ///
+    /// # Returns
+    /// Expected energy change (negative means energy is decreasing, which is good)
+    pub async fn calculate_probabilistic_drift(
+        &self,
+        conflict_id: &ConflictId,
+        mrw_weights: &HashMap<MessageId, f64>,
+    ) -> f64 {
+        let delta = *self.delta.read().await;
+        let mu = *self.mu.read().await;
+        let conflicts = self.conflicts.read().await;
+
+        let conflict = match conflicts.get(conflict_id) {
+            Some(c) => c,
+            None => return 0.0,
+        };
+
+        // Only apply drift when energy is above threshold
+        if conflict.total_energy <= delta {
+            return 0.0;
+        }
+
+        // Get winner and loser based on current support
+        let winner = match conflict.get_winner() {
+            Some(w) => w,
+            None => return 0.0, // No clear winner yet
+        };
+
+        // Calculate winner branch support and total loser support
+        let winner_support = conflict.support.get(&winner).copied().unwrap_or(0.0);
+        let loser_support: f64 = conflict
+            .support
+            .iter()
+            .filter(|(id, _)| **id != winner)
+            .map(|(_, s)| s)
+            .sum();
+
+        // Calculate P(winner_selected) from MRW weights
+        // Normalize weights to get probability
+        let winner_weight = mrw_weights.get(&winner).copied().unwrap_or(0.0);
+        let total_weight: f64 = mrw_weights.values().sum();
+        let p_winner = if total_weight > 0.0 {
+            winner_weight / total_weight
+        } else {
+            // Without MRW weights, fall back to equal probability
+            1.0 / conflict.support.len() as f64
+        };
+
+        // Calculate expected drift per paper formula
+        // E[ΔE] ≈ -(winner_support - loser_support) * P(winner_selected) * mu
+        // Note: Negative drift means energy is decreasing (desirable)
+        let support_diff = winner_support - loser_support;
+        let drift = -support_diff * p_winner * mu;
+
+        debug!(
+            conflict_id = %conflict_id.0,
+            winner = %winner,
+            winner_support = format!("{:.4}", winner_support),
+            loser_support = format!("{:.4}", loser_support),
+            p_winner = format!("{:.4}", p_winner),
+            drift = format!("{:.6}", drift),
+            "Calculated probabilistic drift"
+        );
+
+        drift
+    }
+
+    /// Check if conflict energy is descending (supermartingale property)
+    /// Uses probabilistic drift when MRW weights are available
+    pub async fn is_energy_descending_probabilistic(
+        &self,
+        conflict_id: &ConflictId,
+        mrw_weights: &HashMap<MessageId, f64>,
+    ) -> bool {
+        let drift = self
+            .calculate_probabilistic_drift(conflict_id, mrw_weights)
+            .await;
+        // Energy is descending if expected drift is negative or near-zero
+        drift <= 0.0
+    }
+
+    /// Get prophylactic penalty based on predicted drift
+    ///
+    /// Per Yellow Paper §4: Apply penalties prophylactically based on predicted trajectory.
+    /// If expected drift is positive (energy increasing), increase penalty weight dynamically.
+    pub async fn get_prophylactic_penalty(
+        &self,
+        conflict_id: &ConflictId,
+        message_id: &MessageId,
+        mrw_weights: &HashMap<MessageId, f64>,
+    ) -> f64 {
+        let mu = *self.mu.read().await;
+        let conflicts = self.conflicts.read().await;
+
+        let conflict = match conflicts.get(conflict_id) {
+            Some(c) => c,
+            None => return 0.0,
+        };
+
+        let winner = match conflict.get_winner() {
+            Some(w) => w,
+            None => return 0.0,
+        };
+
+        // No penalty for the winning branch
+        if *message_id == winner {
+            return 0.0;
+        }
+
+        // Base penalty from current energy
+        let base_penalty = mu * conflict.total_energy;
+
+        // Calculate expected drift
+        let drift = self
+            .calculate_probabilistic_drift(conflict_id, mrw_weights)
+            .await;
+
+        // If drift is positive (energy increasing), apply additional prophylactic penalty
+        // This discourages selecting messages that would make resolution harder
+        if drift > 0.0 {
+            // Scale penalty by how much energy is expected to increase
+            let prophylactic_factor = 1.0 + drift.abs();
+            debug!(
+                conflict_id = %conflict_id.0,
+                message_id = %message_id,
+                base_penalty = format!("{:.4}", base_penalty),
+                drift = format!("{:.4}", drift),
+                prophylactic_factor = format!("{:.4}", prophylactic_factor),
+                "Applied prophylactic penalty for positive drift"
+            );
+            base_penalty * prophylactic_factor
+        } else {
+            base_penalty
+        }
     }
 
     /// Get penalty for a message based on conflict energy
@@ -466,6 +821,25 @@ impl EnergyDescentTracker {
             .unwrap_or(0.0)
     }
 
+    /// Get losing branch members for a resolved conflict
+    /// Per Yellow Paper Conjecture 4.1: losers should be slashed
+    pub async fn get_losing_branches(&self, conflict_id: &ConflictId) -> Vec<MessageId> {
+        let conflicts = self.conflicts.read().await;
+        conflicts
+            .get(conflict_id)
+            .map(|c| c.negative_set.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Get the winning branch members for a resolved conflict
+    pub async fn get_winning_branches(&self, conflict_id: &ConflictId) -> Vec<MessageId> {
+        let conflicts = self.conflicts.read().await;
+        conflicts
+            .get(conflict_id)
+            .map(|c| c.positive_set.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// Register conflict with messages (for API compatibility)
     pub async fn register_conflict_with_messages(
         &self,
@@ -488,9 +862,10 @@ pub struct EnergyMetrics {
 
 #[cfg(test)]
 mod tests {
+    use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
+
     use super::*;
     use crate::ReputationTracker;
-    use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
 
     fn create_test_storage() -> StorageEngine {
         let config = StorageConfig {
@@ -896,6 +1271,199 @@ mod tests {
             let support = conflict.support.get(&parent).copied().unwrap_or(0.0);
             // Support should be positive if descendants exist
             assert!(support >= 0.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_probabilistic_drift() {
+        let tracker = EnergyDescentTracker::new(1.0, 1.0);
+        let storage = create_test_storage();
+        let reputation = ReputationTracker::new(0.9);
+        let conflict_id = ConflictId::new("prob-drift-test".to_string());
+
+        tracker.register_conflict(conflict_id.clone()).await;
+
+        // Create two competing messages
+        let winner = MessageId::new(b"winner");
+        let loser = MessageId::new(b"loser");
+
+        use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AxisPhi, PublicKey, QpDigits};
+        use chrono::Utc;
+
+        let mut winner_msg = AdicMessage::new(
+            vec![],
+            AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(1, 3, 10))]),
+            AdicMeta::new(Utc::now()),
+            PublicKey::from_bytes([1; 32]),
+            vec![],
+        );
+        winner_msg.id = winner;
+
+        let mut loser_msg = AdicMessage::new(
+            vec![],
+            AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(2, 3, 10))]),
+            AdicMeta::new(Utc::now()),
+            PublicKey::from_bytes([2; 32]),
+            vec![],
+        );
+        loser_msg.id = loser;
+
+        storage.store_message(&winner_msg).await.unwrap();
+        storage.store_message(&loser_msg).await.unwrap();
+
+        // Set reputations - winner has higher reputation
+        reputation
+            .set_reputation(&PublicKey::from_bytes([1; 32]), 0.9)
+            .await;
+        reputation
+            .set_reputation(&PublicKey::from_bytes([2; 32]), 0.3)
+            .await;
+
+        // Update support
+        tracker
+            .update_support(&conflict_id, winner, &storage, &reputation)
+            .await
+            .unwrap();
+        tracker
+            .update_support(&conflict_id, loser, &storage, &reputation)
+            .await
+            .unwrap();
+
+        // Create MRW weights favoring the winner (higher weight = higher selection probability)
+        let mut mrw_weights = HashMap::new();
+        mrw_weights.insert(winner, 0.8); // Winner has high MRW weight
+        mrw_weights.insert(loser, 0.2); // Loser has low MRW weight
+
+        // Calculate probabilistic drift
+        let drift = tracker
+            .calculate_probabilistic_drift(&conflict_id, &mrw_weights)
+            .await;
+
+        // When winner has higher support AND higher MRW selection probability,
+        // drift should be negative (energy decreasing)
+        // Formula: E[ΔE] = -(winner_support - loser_support) * P(winner) * mu
+        // Since winner_support > loser_support and P(winner) > 0, drift should be <= 0
+        assert!(
+            drift <= 0.0,
+            "Drift should be negative when winner is favored. Got: {}",
+            drift
+        );
+
+        // Test is_energy_descending_probabilistic
+        let is_descending = tracker
+            .is_energy_descending_probabilistic(&conflict_id, &mrw_weights)
+            .await;
+        assert!(
+            is_descending,
+            "Energy should be descending when drift is negative"
+        );
+
+        // Test prophylactic penalty for the loser
+        let loser_penalty = tracker
+            .get_prophylactic_penalty(&conflict_id, &loser, &mrw_weights)
+            .await;
+        // Loser should have a positive penalty
+        assert!(
+            loser_penalty >= 0.0,
+            "Loser should have non-negative penalty. Got: {}",
+            loser_penalty
+        );
+
+        // Winner should have no prophylactic penalty
+        let winner_penalty = tracker
+            .get_prophylactic_penalty(&conflict_id, &winner, &mrw_weights)
+            .await;
+        assert_eq!(
+            winner_penalty, 0.0,
+            "Winner should have no penalty. Got: {}",
+            winner_penalty
+        );
+    }
+
+    #[tokio::test]
+    async fn test_prophylactic_penalty_positive_drift() {
+        let tracker = EnergyDescentTracker::new(1.0, 1.0);
+        let storage = create_test_storage();
+        let reputation = ReputationTracker::new(0.9);
+        let conflict_id = ConflictId::new("positive-drift-test".to_string());
+
+        tracker.register_conflict(conflict_id.clone()).await;
+
+        // Create two competing messages
+        let winner = MessageId::new(b"winner2");
+        let loser = MessageId::new(b"loser2");
+
+        use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AxisPhi, PublicKey, QpDigits};
+        use chrono::Utc;
+
+        let mut winner_msg = AdicMessage::new(
+            vec![],
+            AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(1, 3, 10))]),
+            AdicMeta::new(Utc::now()),
+            PublicKey::from_bytes([3; 32]),
+            vec![],
+        );
+        winner_msg.id = winner;
+
+        let mut loser_msg = AdicMessage::new(
+            vec![],
+            AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(2, 3, 10))]),
+            AdicMeta::new(Utc::now()),
+            PublicKey::from_bytes([4; 32]),
+            vec![],
+        );
+        loser_msg.id = loser;
+
+        storage.store_message(&winner_msg).await.unwrap();
+        storage.store_message(&loser_msg).await.unwrap();
+
+        // Set reputations - winner has higher reputation
+        reputation
+            .set_reputation(&PublicKey::from_bytes([3; 32]), 0.9)
+            .await;
+        reputation
+            .set_reputation(&PublicKey::from_bytes([4; 32]), 0.3)
+            .await;
+
+        // Update support
+        tracker
+            .update_support(&conflict_id, winner, &storage, &reputation)
+            .await
+            .unwrap();
+        tracker
+            .update_support(&conflict_id, loser, &storage, &reputation)
+            .await
+            .unwrap();
+
+        // Create MRW weights that DISFAVOR the winner (simulating adversarial selection)
+        // This should create positive drift (energy increasing - bad)
+        let mut mrw_weights = HashMap::new();
+        mrw_weights.insert(winner, 0.2); // Winner has LOW MRW weight
+        mrw_weights.insert(loser, 0.8); // Loser has HIGH MRW weight
+
+        // Calculate probabilistic drift
+        let drift = tracker
+            .calculate_probabilistic_drift(&conflict_id, &mrw_weights)
+            .await;
+
+        // When winner has higher support but LOWER MRW weight (loser favored),
+        // drift could be positive (adversarial scenario)
+        // The exact sign depends on the relative magnitudes
+
+        // Test prophylactic penalty - when drift is positive, loser gets extra penalty
+        let loser_penalty_base = tracker.get_conflict_penalty(&loser, &conflict_id).await;
+        let loser_penalty_prophylactic = tracker
+            .get_prophylactic_penalty(&conflict_id, &loser, &mrw_weights)
+            .await;
+
+        // If drift is positive, prophylactic penalty should be >= base penalty
+        if drift > 0.0 {
+            assert!(
+                loser_penalty_prophylactic >= loser_penalty_base,
+                "Prophylactic penalty ({}) should be >= base penalty ({}) when drift is positive",
+                loser_penalty_prophylactic,
+                loser_penalty_base
+            );
         }
     }
 }

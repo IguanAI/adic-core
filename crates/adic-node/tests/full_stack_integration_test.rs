@@ -8,6 +8,8 @@
 //!
 //! These tests simulate realistic multi-node scenarios with adversarial conditions.
 
+use std::{collections::HashMap, sync::Arc};
+
 use adic_economics::types::AdicAmount;
 use adic_governance::{
     Ballot, GovernanceProposal, GovernanceVote, GrantSchedule, OverlapPenaltyTracker,
@@ -15,8 +17,6 @@ use adic_governance::{
 };
 use adic_types::{canonical_hash, PublicKey};
 use chrono::Utc;
-use std::collections::HashMap;
-use std::sync::Arc;
 
 // ========== Test Helpers ==========
 

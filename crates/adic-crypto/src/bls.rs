@@ -35,6 +35,14 @@ pub mod dst {
     pub const POUW_RESULT: &[u8] = b"ADIC-PoUW-RESULT-v1";
     pub const POUW_VERDICT: &[u8] = b"ADIC-PoUW-VERDICT-v1";
     pub const POUW_COMMITTEE: &[u8] = b"ADIC-PoUW-COMMITTEE-v1";
+
+    // Genesis trust domain separation tags
+    /// Used for 3-of-4 BLS threshold attestation of genesis hash
+    pub const GENESIS_ATTESTATION: &[u8] = b"ADIC-GENESIS-ATT-v1";
+    /// Used for admitting new bootstrap nodes to the attestation quorum
+    pub const BOOTSTRAP_ADMISSION: &[u8] = b"ADIC-BOOTSTRAP-ADM-v1";
+    /// Used for binding PoW challenges to prevent replay attacks
+    pub const POW_CHALLENGE_BIND: &[u8] = b"ADIC-POW-BIND-v1";
 }
 
 /// BLS threshold cryptography errors
@@ -346,7 +354,7 @@ mod tests {
         assert_eq!(shares.len(), 5);
 
         // Public key set should be valid
-        assert!(pk_set.public_key_share(0).to_bytes().len() > 0);
+        assert!(!pk_set.public_key_share(0).to_bytes().is_empty());
     }
 
     #[test]

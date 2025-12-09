@@ -7,7 +7,6 @@
 //! - Submit and verify storage proofs
 //! - Query market statistics
 
-use crate::node::AdicNode;
 use adic_economics::{AccountAddress, AdicAmount};
 use adic_storage_market::{
     DealActivation, FinalityStatus, MerkleProof as StorageMerkleProof, ProviderAcceptance,
@@ -22,6 +21,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use tracing::info;
+
+use crate::node::AdicNode;
 
 /// Storage Market API state
 #[derive(Clone)]
@@ -1197,7 +1198,7 @@ async fn list_fraud_proofs(
                 .evidence
                 .evidence_data
                 .as_ref()
-                .map(|d| hex::encode(d))
+                .map(hex::encode)
                 .unwrap_or_default(),
             submitted_at_epoch: fp.submitted_at_epoch,
         })
@@ -1252,7 +1253,7 @@ async fn get_fraud_proof(
             .evidence
             .evidence_data
             .as_ref()
-            .map(|d| hex::encode(d))
+            .map(hex::encode)
             .unwrap_or_default(),
         submitted_at_epoch: fraud_proof.submitted_at_epoch,
     }))

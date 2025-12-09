@@ -7,8 +7,9 @@
 //! 4. Helper function retrieving eligible nodes with metadata
 //! 5. Quorum selector using real node data instead of mocks
 
-use adic_node::{AdicNode, NodeConfig};
 use std::sync::Arc;
+
+use adic_node::{AdicNode, NodeConfig};
 use tempfile::TempDir;
 
 /// Basic test that verifies the helper methods compile and don't crash

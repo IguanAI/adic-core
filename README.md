@@ -4,7 +4,7 @@
 
 **A Higher-Dimensional p-Adic Ultrametric Tangle with Feeless Consensus**
 
-[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](https://github.com/IguanAI/adic-core/releases)
+[![Version](https://img.shields.io/badge/version-0.3.2-blue.svg)](https://github.com/IguanAI/adic-core/releases)
 [![Rust](https://img.shields.io/badge/rust-1.70+-orange.svg)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Build Status](https://github.com/IguanAI/adic-core/actions/workflows/ci.yml/badge.svg)](https://github.com/IguanAI/adic-core/actions)
@@ -40,7 +40,7 @@ ADIC-DAG Core is a Rust implementation of the **ADIC-DAG protocol** as specified
 ### ✨ Protocol Features (Implementation Status)
 
 - **🔐 Privacy & Security**: ✅ **Bech32 Addresses** - User-facing adic1... format (raw public keys never exposed), Wallet v4 with XSalsa20-Poly1305 + Argon2id
-- **🔐 Ultrametric Cryptography**: ⚠️ **Partially Implemented** - Hash-based ball proofs, experimental p-adic crypto
+- **🔐 Cryptography**: ✅ **Paper-Compliant** - Ed25519 signatures, BLS threshold for committees
 - **⚡ High Performance**: ⚠️ **Benchmarks Needed** - P-adic operations performance unverified
 - **📊 Dual Finality Tests**: ✅ **K-core (F1) Complete** | ✅ **F2 Persistent Homology Complete** - Full implementation with GUDHI validation
 - **🌐 Multi-Axis Diversity**: ✅ **C1-C3 Constraints Implemented**
@@ -78,20 +78,9 @@ This implementation provides a foundation for the ADIC-DAG protocol but contains
 - **Bech32 Addresses**: ✅ Privacy-preserving adic1... addresses (no raw public keys exposed)
 - **Wallet v4**: ✅ XSalsa20-Poly1305 AEAD + Argon2id KDF (production-grade encryption)
 
-### ⚠️ Partially Implemented / Simplified
-- **Ball Membership Proofs**: Blake3 hash-based verification instead of cryptographic proofs
-- **Feature Commitments**: Hash commitments without zero-knowledge properties
-- **Ultrametric Cryptography**: Experimental XOR-based encryption in p-adic module
-
 ### ❌ Not Implemented
-- **Zero-Knowledge Proofs**: Hash-based placeholders instead of real ZK systems
-- **Proximity Encryption**: Only experimental implementation exists
-- **Performance Verification**: Benchmark results not published
-
-### 🔬 Research/Experimental
-- **P-adic Cryptography**: Experimental module with XOR-based keystream
-- **Energy Descent**: Mathematical framework without cryptographic proofs
-- **Natural Sharding**: Conceptual design based on ball topology
+- **L1 Anchoring**: Genesis timestamping to Ethereum/Bitcoin (designed, not integrated)
+- **Parameter Sweeps**: Empirical optimization of (ρ, q, k, D, Δ)
 
 ## Quick Start
 
@@ -403,12 +392,13 @@ adic-core/
 ├── crates/
 │   ├── adic-types/       # Core types (MessageId, AdicFeatures, QpDigits)
 │   ├── adic-math/        # P-adic valuation, distance, ball operations
-│   ├── adic-crypto/      # ENHANCED: Ultrametric security modules
-│   │   ├── ultrametric_security.rs  # C1-C3 enforcement, ball proofs
-│   │   ├── feature_crypto.rs        # Feature commitments, ZK proofs
+│   ├── adic-crypto/      # Cryptographic primitives (paper-compliant)
+│   │   ├── bls.rs                   # BLS threshold signatures
+│   │   ├── dkg.rs                   # Distributed key generation
+│   │   ├── standard_crypto.rs       # Ed25519, X25519, AES-GCM
+│   │   ├── ultrametric_security.rs  # C1-C3 constraint validation
 │   │   ├── consensus_crypto.rs      # Reputation-weighted validation
-│   │   ├── security_params.rs       # V1 defaults (p=3, d=3, ρ=[2,2,1])
-│   │   └── padic_crypto.rs          # Ultrametric key operations
+│   │   └── security_params.rs       # V1 defaults (p=3, d=3, ρ=[2,2,1])
 │   ├── adic-consensus/   # Admissibility checker, energy descent
 │   ├── adic-mrw/         # Multi-axis random walk tip selection
 │   ├── adic-finality/    # K-core (F1) ✅; F2 persistent homology ✅ (3,566 lines, streaming support)
@@ -601,9 +591,9 @@ F2Config {
 
 ## Protocol Implementation
 
-### Ultrametric Security (PARTIAL IMPLEMENTATION)
+### Ultrametric Security
 
-⚠️ **Note**: The cryptography module provides a foundation but uses simplified implementations:
+The ultrametric security model enforces three constraints from the paper via direct computation:
 
 #### C1: Proximity Constraint
 ```rust
@@ -630,22 +620,6 @@ S(x; A) = Σ_j min_a∈A p^{-max{0, ρ_j - vp(φ_j(x) - φ_j(a))}}
 ```
 
 Requires S(x; A) ≥ d for admissibility.
-
-### Feature Encodings with Cryptographic Binding
-
-| Axis | Encoding | Proof Type |
-|------|----------|------------|
-| Time | Bucket b = ⌊t/τ⌋ as p-adic | Timestamp proof |
-| Topic | LSH hash to Q_p | Commitment proof |
-| Stake/Service | Tier quantization | Range proof |
-
-### Consensus Security Features (Implementation Status)
-
-- **Ball Membership Proofs**: ⚠️ **Hash-based implementation** - Blake3 hash verification, not cryptographic proofs
-- **Feature Commitments**: ⚠️ **Hash commitments** - Not full zero-knowledge proofs
-- **Threshold Signatures**: ❌ **Not implemented** - Planned feature
-- **Proximity Encryption**: ⚠️ **Experimental XOR-based** - P-adic crypto module (not production-ready)
-- **Energy Verification**: ⚠️ **Basic calculation** - Mathematical verification without cryptographic proofs
 
 ## Default Parameters (v1)
 
@@ -690,8 +664,6 @@ mu = 1.0           # Conflict penalty weight
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/ball/:axis/:radius/:center` | GET | ✅ Query messages in specific p-adic ball |
-| `/proofs/membership` | POST | ✅ Generate ball membership proof with p-adic features |
-| `/proofs/verify` | POST | ✅ Verify ultrametric ball membership proofs |
 | `/security/score/:id` | GET | ✅ Compute S(x;A) admissibility score (C1+C2+C3) |
 
 ### Consensus & Reputation
@@ -751,14 +723,14 @@ cargo test -p adic-network
 | **Collusion** | Multi-ball coverage requirement | Enforced q≥3 distinct balls |
 | **Double-spend** | Energy descent with unique winner | `ConflictResolver` energy calculation |
 | **Censorship** | MRW across axes prevents capture | Multi-axis tip selection |
-| **Feature Manipulation** | Cryptographic commitments | `FeatureCommitment::commit()` |
+| **Feature Manipulation** | Ed25519 message signatures | Signed message verification |
 
 ### Cryptographic Primitives
 
 - **Signatures**: Ed25519 (messages), BLS threshold signatures (governance/PoUW receipts)
-- **Hashing**: Blake3 for commitments and proofs
+- **Hashing**: Blake3 for message IDs and ball computation
 - **Key Derivation**: Argon2id (wallet v4)
-- **Encryption**: XSalsa20-Poly1305 AEAD (wallet v4), experimental p-adic XOR
+- **Encryption**: XSalsa20-Poly1305 AEAD (wallet v4)
 - **Randomness**: VRF commit-reveal protocol for unpredictable worker selection
 - **DKG**: Distributed key generation for BLS threshold schemes
 

@@ -2,7 +2,7 @@ use adic_math::{
     ball_id, balls_are_distinct, count_distinct_balls, padic_distance, proximity_score, vp, vp_diff,
 };
 use adic_types::features::QpDigits;
-use proptest::prelude::*;
+use proptest::{prelude::*, test_runner::Config as ProptestConfig};
 
 /// Generate arbitrary QpDigits for property testing
 fn arbitrary_qp_digits() -> impl Strategy<Value = QpDigits> {
@@ -284,6 +284,117 @@ proptest! {
         // If value is divisible by p, vp should be > 0
         if value % (p as u64) == 0 {
             prop_assert!(vp_val > 0, "vp({}, {}) should be > 0 when {} is divisible by {}", value, p, value, p);
+        }
+    }
+}
+
+// =============================================================================
+// AUDIT PLAN SECTION 3.1: High-Volume Ultrametric Property Tests
+// Per AUDIT_PLAN.md: "Generate 10M random tuples (x, y, z) in Q_p"
+// =============================================================================
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(100_000))]
+
+    /// AUDIT TEST: Ultrametric triangle inequality with high iteration count
+    /// Per AUDIT_PLAN.md Section 3.1: Strong triangle inequality must hold for all tuples
+    #[test]
+    fn audit_ultrametric_high_volume(
+        p in 2u32..7,
+        precision in 3usize..15,
+        val_x in 0u64..10000,
+        val_y in 0u64..10000,
+        val_z in 0u64..10000
+    ) {
+        let x = QpDigits::from_u64(val_x, p, precision);
+        let y = QpDigits::from_u64(val_y, p, precision);
+        let z = QpDigits::from_u64(val_z, p, precision);
+
+        let dist_xz = padic_distance(&x, &z);
+        let dist_xy = padic_distance(&x, &y);
+        let dist_yz = padic_distance(&y, &z);
+
+        // ULTRAMETRIC PROPERTY: d(x,z) ≤ max(d(x,y), d(y,z))
+        let max_dist = dist_xy.max(dist_yz);
+        let epsilon = 1e-12 * max_dist.max(1.0);
+
+        prop_assert!(
+            dist_xz <= max_dist + epsilon,
+            "ULTRAMETRIC VIOLATION: d({},{})={} > max(d({},{})={}, d({},{})={})={}",
+            val_x, val_z, dist_xz,
+            val_x, val_y, dist_xy,
+            val_y, val_z, dist_yz,
+            max_dist
+        );
+    }
+
+    /// AUDIT TEST: Ball hierarchy consistency
+    /// Per AUDIT_PLAN.md Section 3.1: "ball_id hierarchy is consistent (ball of radius r is strictly contained in radius r-1)"
+    #[test]
+    fn audit_ball_hierarchy_consistency(
+        value in 0u64..100000,
+        p in 2u32..7,
+        precision in 5usize..20
+    ) {
+        let digits = QpDigits::from_u64(value, p, precision);
+
+        // Test all radius pairs
+        for r_small in 0..precision.min(10) {
+            for r_large in r_small..precision.min(10) {
+                let ball_small = ball_id(&digits, r_small);
+                let ball_large = ball_id(&digits, r_large);
+
+                // Smaller radius ball should be a PREFIX of larger radius ball
+                prop_assert!(
+                    ball_small.len() <= ball_large.len(),
+                    "Ball hierarchy violated: radius {} gave len {}, radius {} gave len {}",
+                    r_small, ball_small.len(), r_large, ball_large.len()
+                );
+
+                // The prefix relationship must hold
+                prop_assert!(
+                    ball_large.starts_with(&ball_small),
+                    "Ball hierarchy violated: ball({}) is not prefix of ball({})",
+                    r_small, r_large
+                );
+            }
+        }
+    }
+
+    /// AUDIT TEST: Distance metric properties (all three axioms)
+    #[test]
+    fn audit_metric_axioms(
+        p in 2u32..5,
+        precision in 3usize..10,
+        val_a in 0u64..1000,
+        val_b in 0u64..1000
+    ) {
+        let a = QpDigits::from_u64(val_a, p, precision);
+        let b = QpDigits::from_u64(val_b, p, precision);
+
+        let dist_ab = padic_distance(&a, &b);
+        let dist_ba = padic_distance(&b, &a);
+        let dist_aa = padic_distance(&a, &a);
+
+        // Axiom 1: d(x,x) = 0
+        prop_assert!(dist_aa < 1e-15, "Identity axiom violated: d(a,a) = {} != 0", dist_aa);
+
+        // Axiom 2: d(x,y) = d(y,x) (symmetry)
+        prop_assert!(
+            (dist_ab - dist_ba).abs() < 1e-15,
+            "Symmetry axiom violated: d(a,b)={} != d(b,a)={}",
+            dist_ab, dist_ba
+        );
+
+        // Axiom 3: d(x,y) >= 0 (non-negativity)
+        prop_assert!(dist_ab >= 0.0, "Non-negativity violated: d(a,b) = {}", dist_ab);
+
+        // Axiom 4 (for metrics): d(x,y) = 0 implies x = y
+        if dist_ab < 1e-15 {
+            prop_assert!(
+                a.digits == b.digits,
+                "Zero distance axiom violated: d(a,b)=0 but a != b"
+            );
         }
     }
 }

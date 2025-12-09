@@ -41,12 +41,13 @@
 //! # }
 //! ```
 
-use crate::{AppError, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
 use tracing::{info, warn};
+
+use crate::{AppError, Result};
 
 /// Maximum number of parameter change subscribers
 const MAX_SUBSCRIBERS: usize = 100;
@@ -746,8 +747,7 @@ impl ParameterStore {
     /// Persists parameters to disk for loading after restart.
     /// Only values are saved (metadata is hardcoded in register_default_parameters).
     pub async fn save_to_file(&self, path: &std::path::Path) -> Result<()> {
-        use std::fs::File;
-        use std::io::Write;
+        use std::{fs::File, io::Write};
 
         let values = self.values.read().await;
 
@@ -772,8 +772,7 @@ impl ParameterStore {
     /// Loads previously saved parameter values and validates them.
     /// Metadata is not loaded (hardcoded in register_default_parameters).
     pub async fn load_from_file(&self, path: &std::path::Path) -> Result<()> {
-        use std::fs::File;
-        use std::io::Read;
+        use std::{fs::File, io::Read};
 
         let mut file = File::open(path).map_err(|e| {
             AppError::InvalidConfiguration(format!("Failed to open parameter file: {}", e))
@@ -861,6 +860,16 @@ impl ParameterStore {
             beta: self.get_f64("beta").await?,
             mu: self.get_f64("mu").await?,
             gamma: 0.9, // Default gamma value (not in governance parameters)
+            // Random walk params - use defaults (not in governance parameters yet)
+            walk_num_steps: 15,
+            walk_num_walkers: 3,
+            walk_restart_prob: 0.1,
+            walk_temperature: 1.0,
+            // F2 Topological Finality params (Yellow Paper §5) - governable
+            epsilon: self.get_f64("epsilon").await.unwrap_or(0.1),
+            max_betti_d: self.get_u32("max_betti_d").await.unwrap_or(2),
+            min_persistence: self.get_f64("min_persistence").await.unwrap_or(0.01),
+            f2_timeout_ms: self.get_u64("f2_timeout_ms").await.unwrap_or(2000),
         })
     }
 }

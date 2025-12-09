@@ -1,5 +1,5 @@
-use crate::executor::TaskExecutor;
-use crate::{ChunkAcceptance, Hash, PoUWReceipt, Task, WorkResult};
+use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc};
+
 use adic_challenges::{
     AdjudicationResult, DisputeAdjudicator, DisputeRuling, FraudEvidence, FraudProof, FraudType,
 };
@@ -7,11 +7,9 @@ use adic_crypto::BLSThresholdSigner;
 use adic_quorum::NodeInfo;
 use adic_types::{MessageId, PublicKey};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::Arc;
 use tracing::{debug, info, warn};
+
+use crate::{executor::TaskExecutor, ChunkAcceptance, Hash, PoUWReceipt, Task, WorkResult};
 
 /// Type alias for async function that provides eligible nodes for arbitration
 pub type EligibleNodesProvider =
@@ -759,14 +757,15 @@ impl ReceiptValidator {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::ExecutorConfig;
     use adic_challenges::{AdjudicationConfig, DisputeAdjudicator};
     use adic_consensus::ReputationTracker;
     use adic_crypto::{BLSSignature, Keypair};
     use adic_quorum::QuorumSelector;
     use adic_vrf::VRFService;
     use chrono::Utc;
+
+    use super::*;
+    use crate::ExecutorConfig;
 
     fn create_test_receipt(epoch_id: u64) -> PoUWReceipt {
         PoUWReceipt {
@@ -900,10 +899,11 @@ mod tests {
 
     #[tokio::test]
     async fn test_re_execution_verification() {
+        use adic_economics::types::AdicAmount;
+
         use crate::types::{
             ComputationType, FinalityStatus, ResourceRequirements, Task, TaskStatus, TaskType,
         };
-        use adic_economics::types::AdicAmount;
 
         // Create task executor
         let keypair = Keypair::generate();

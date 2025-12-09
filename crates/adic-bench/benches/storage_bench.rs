@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use adic_crypto::Keypair;
 use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
 use adic_types::{
@@ -5,7 +7,6 @@ use adic_types::{
 };
 use chrono::{Duration, Utc};
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
-use std::sync::Arc;
 
 fn create_test_message(i: u32, parents: Vec<MessageId>, keypair: &Keypair) -> AdicMessage {
     let features = AdicFeatures::new(vec![

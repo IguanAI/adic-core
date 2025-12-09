@@ -6,13 +6,16 @@
 //! - Independence checks (anti-capture)
 //! - Migration ramps with blended admissibility
 
-use crate::types::{AxisAction, AxisCatalogChange, MigrationPlan};
-use crate::{GovernanceError, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
+
+use crate::{
+    types::{AxisAction, AxisCatalogChange, MigrationPlan},
+    GovernanceError, Result,
+};
 
 /// Axis catalog entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -463,8 +466,11 @@ impl AxisCatalogManager {
         }
 
         // If we're after the last point, return the last weight
-        if epoch_offset >= schedule.last().unwrap().0 {
-            return schedule.last().unwrap().1;
+        // Safety: schedule is non-empty (checked at line 461 with schedule[0])
+        if let Some(last) = schedule.last() {
+            if epoch_offset >= last.0 {
+                return last.1;
+            }
         }
 
         // Linear interpolation between lower and upper

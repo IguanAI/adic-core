@@ -1,9 +1,12 @@
 #[cfg(test)]
 mod tests {
-    use crate::codecs::{compression::*, message::*};
-    use adic_types::features::{AxisPhi, QpDigits};
-    use adic_types::{AdicFeatures, AdicMessage, AdicMeta, MessageId, PublicKey};
+    use adic_types::{
+        features::{AxisPhi, QpDigits},
+        AdicFeatures, AdicMessage, AdicMeta, MessageId, PublicKey,
+    };
     use chrono::Utc;
+
+    use crate::codecs::{compression::*, message::*};
 
     fn create_test_message() -> AdicMessage {
         AdicMessage::new(

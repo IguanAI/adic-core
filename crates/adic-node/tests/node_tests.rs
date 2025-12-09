@@ -1,8 +1,10 @@
 use adic_crypto::Keypair;
 use adic_node::{AdicNode, NodeConfig};
 use adic_storage::{StorageConfig, StorageEngine};
-use adic_types::features::{AxisPhi, QpDigits};
-use adic_types::*;
+use adic_types::{
+    features::{AxisPhi, QpDigits},
+    *,
+};
 use chrono::Utc;
 
 #[tokio::test]

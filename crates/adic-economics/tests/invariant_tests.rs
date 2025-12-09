@@ -1,5 +1,6 @@
-use adic_economics::{storage::MemoryStorage, AccountAddress, AdicAmount, EconomicsEngine};
 use std::sync::Arc;
+
+use adic_economics::{storage::MemoryStorage, AccountAddress, AdicAmount, EconomicsEngine};
 
 /// Core invariants that must ALWAYS hold in the system
 #[tokio::test]

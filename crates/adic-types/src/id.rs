@@ -1,6 +1,7 @@
+use std::fmt;
+
 use blake3::Hasher;
 use serde::{Deserialize, Serialize};
-use std::fmt;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MessageId([u8; 32]);

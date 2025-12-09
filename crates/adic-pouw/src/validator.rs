@@ -1,20 +1,22 @@
-use crate::error::{PoUWError, Result};
-use crate::executor::TaskExecutor;
-use crate::input_storage::InputStore;
-use crate::task_storage::TaskStore;
-use crate::types::{
-    Hash, ProofType, TaskId, ValidationEvidence, ValidationReport, ValidationResult, WorkResult,
-};
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
 use adic_app_common::{FinalityAdapter, FinalityPolicy};
 use adic_quorum::QuorumSelector;
 use adic_types::{MessageId, PublicKey};
 use blake3;
 use chrono::Utc;
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
+
+use crate::{
+    error::{PoUWError, Result},
+    executor::TaskExecutor,
+    input_storage::InputStore,
+    task_storage::TaskStore,
+    types::{
+        Hash, ProofType, TaskId, ValidationEvidence, ValidationReport, ValidationResult, WorkResult,
+    },
+};
 
 /// Trait for ZK proof verification
 ///
@@ -1111,14 +1113,16 @@ pub struct ValidationStats {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_consensus::ReputationTracker;
     use adic_vrf::VRFService;
 
+    use super::*;
+
     fn create_test_work_result(worker: PublicKey, output_cid: String) -> WorkResult {
-        let mut intermediate_states: Vec<[u8; 32]> = Vec::new();
-        intermediate_states.push(blake3::hash(b"state1").into());
-        intermediate_states.push(blake3::hash(b"state2").into());
+        let intermediate_states: Vec<[u8; 32]> = vec![
+            blake3::hash(b"state1").into(),
+            blake3::hash(b"state2").into(),
+        ];
 
         // Compute valid merkle root from intermediate states
         let mut merkle_data = Vec::new();

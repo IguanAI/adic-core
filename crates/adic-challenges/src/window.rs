@@ -1,9 +1,10 @@
-use crate::{ChallengeConfig, ChallengeError, ChallengeMetadata, ChallengeStatus, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_types::{MessageId, PublicKey};
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
+
+use crate::{ChallengeConfig, ChallengeError, ChallengeMetadata, ChallengeStatus, Result};
 
 /// Challenge window for a subject (e.g., storage proof, PoUW result)
 #[derive(Debug, Clone)]

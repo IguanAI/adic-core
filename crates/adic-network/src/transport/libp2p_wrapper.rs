@@ -5,9 +5,10 @@
 // The libp2p transport in HybridTransport is disabled by default (libp2p_listen_addrs: vec![]).
 // This stub exists to satisfy the type system when libp2p transport is completely disabled.
 
+use std::sync::Arc;
+
 use adic_types::{AdicError, Result};
 use libp2p::{identity::Keypair, PeerId};
-use std::sync::Arc;
 use tokio::sync::Mutex;
 
 /// Minimal libp2p transport wrapper (disabled by default in favor of QUIC)

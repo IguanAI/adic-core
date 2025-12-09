@@ -1,17 +1,19 @@
 #![allow(dead_code)]
 #![allow(clippy::assertions_on_constants)]
 
-use adic_network::protocol::update::{UpdateMessage, VersionInfo};
-use adic_network::protocol::update_protocol::{
-    UpdateProtocol, UpdateProtocolConfig, UpdateProtocolEvent,
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use adic_network::protocol::{
+    update::{UpdateMessage, VersionInfo},
+    update_protocol::{UpdateProtocol, UpdateProtocolConfig, UpdateProtocolEvent},
 };
 use libp2p::PeerId;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(test)]
 mod update_tests {
-    use super::*;
     use sha2::{Digest, Sha256};
+
+    use super::*;
 
     fn create_test_version_info() -> VersionInfo {
         VersionInfo {

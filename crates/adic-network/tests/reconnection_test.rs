@@ -1,11 +1,11 @@
+use std::{sync::Arc, time::Duration};
+
 use adic_consensus::ConsensusEngine;
 use adic_finality::{FinalityConfig, FinalityEngine};
 use adic_network::{NetworkConfig, NetworkEngine, TransportConfig};
 use adic_storage::{StorageConfig, StorageEngine};
 use adic_types::AdicParams;
 use libp2p::identity::Keypair;
-use std::sync::Arc;
-use std::time::Duration;
 use tempfile::tempdir;
 use tokio::time::sleep;
 use tracing::info;
@@ -24,7 +24,10 @@ async fn create_test_node(name: &str, port: u16) -> Arc<NetworkEngine> {
     let storage = Arc::new(StorageEngine::new(storage_config).unwrap());
     std::mem::forget(temp_dir); // Prevent cleanup during test
 
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality = Arc::new(
         FinalityEngine::new(
             FinalityConfig::from(&params),
@@ -168,7 +171,10 @@ async fn test_automatic_reconnection_to_important_peer() {
     let storage = Arc::new(StorageEngine::new(storage_config).unwrap());
     std::mem::forget(temp_dir);
 
-    let consensus = Arc::new(ConsensusEngine::new(params.clone(), storage.clone()));
+    let consensus = Arc::new(ConsensusEngine::new_standalone(
+        params.clone(),
+        storage.clone(),
+    ));
     let finality = Arc::new(
         FinalityEngine::new(
             FinalityConfig::from(&params),
@@ -279,10 +285,11 @@ async fn test_stale_peer_cleanup() {
     node.start().await.unwrap();
 
     // Manually add a peer with old last_seen time (simulating stale peer)
-    use adic_network::peer::{ConnectionState, MessageStats, PeerInfo};
+    use std::time::Instant;
+
+    use adic_network::peer::{ConnectionState, MessageStats, PeerInfo, PeerTrustStatus};
     use adic_types::PublicKey;
     use libp2p::PeerId;
-    use std::time::Instant;
 
     let stale_peer = PeerInfo {
         peer_id: PeerId::random(),
@@ -297,6 +304,7 @@ async fn test_stale_peer_cleanup() {
         padic_location: None,
         asn: None,
         region: None,
+        trust_status: PeerTrustStatus::default(),
     };
 
     let stale_peer_id = stale_peer.peer_id;
@@ -326,10 +334,11 @@ async fn test_connection_state_transitions() {
     node.start().await.unwrap();
 
     // Add a test peer
-    use adic_network::peer::{ConnectionState, MessageStats, PeerInfo};
+    use std::time::Instant;
+
+    use adic_network::peer::{ConnectionState, MessageStats, PeerInfo, PeerTrustStatus};
     use adic_types::PublicKey;
     use libp2p::PeerId;
-    use std::time::Instant;
 
     let peer_info = PeerInfo {
         peer_id: PeerId::random(),
@@ -344,6 +353,7 @@ async fn test_connection_state_transitions() {
         padic_location: None,
         asn: None,
         region: None,
+        trust_status: PeerTrustStatus::default(),
     };
 
     let peer_id = peer_info.peer_id;

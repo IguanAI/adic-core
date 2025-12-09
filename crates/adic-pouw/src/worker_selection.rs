@@ -1,16 +1,18 @@
-use crate::types::*;
-use crate::{PoUWError, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_app_common::escrow::{EscrowManager, EscrowType};
 use adic_consensus::ReputationTracker;
 use adic_economics::types::AdicAmount;
-use adic_types::encoders::{AsnEncoder, FeatureEncoder, RegionCodeEncoder, StakeTierEncoder};
-use adic_types::PublicKey;
+use adic_types::{
+    encoders::{AsnEncoder, FeatureEncoder, RegionCodeEncoder, StakeTierEncoder},
+    PublicKey,
+};
 use blake3;
 use chrono::Utc;
-use std::collections::HashMap;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::info;
+
+use crate::{types::*, PoUWError, Result};
 
 /// Worker selection engine using deterministic hash-based lottery
 pub struct WorkerSelector {
@@ -549,9 +551,9 @@ impl WorkerSelector {
 
 #[cfg(test)]
 mod tests {
+    use adic_economics::{storage::MemoryStorage, BalanceManager};
+
     use super::*;
-    use adic_economics::storage::MemoryStorage;
-    use adic_economics::BalanceManager;
 
     fn create_test_task(task_id: TaskId, worker_count: u8) -> Task {
         Task {

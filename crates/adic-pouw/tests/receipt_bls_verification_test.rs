@@ -6,6 +6,8 @@
 //! - Receipt validation with and without signatures
 //! - Enforcement modes (optional vs required)
 
+use std::sync::Arc;
+
 use adic_challenges::{AdjudicationConfig, DisputeAdjudicator};
 use adic_consensus::ReputationTracker;
 use adic_crypto::{BLSThresholdSigner, ThresholdConfig};
@@ -13,7 +15,6 @@ use adic_pouw::{ChunkAcceptance, ChunkRejection, PoUWReceipt, ReceiptValidator};
 use adic_quorum::QuorumSelector;
 use adic_types::PublicKey;
 use adic_vrf::{VRFConfig, VRFService};
-use std::sync::Arc;
 
 /// Helper to create a minimal adjudicator for testing
 fn create_test_adjudicator() -> Arc<DisputeAdjudicator> {
@@ -270,9 +271,8 @@ async fn test_bls_signature_verification_method() {
         verify_result1.is_ok(),
         "Verification should succeed for valid signature"
     );
-    assert_eq!(
+    assert!(
         verify_result1.unwrap(),
-        true,
         "Valid signature should return true"
     );
 
@@ -283,11 +283,7 @@ async fn test_bls_signature_verification_method() {
         verify_result2.is_ok(),
         "Verification should succeed (returns false) for no signature"
     );
-    assert_eq!(
-        verify_result2.unwrap(),
-        false,
-        "No signature should return false"
-    );
+    assert!(!verify_result2.unwrap(), "No signature should return false");
 
     // Test 3: Invalid signature
     let mut receipt3 = create_signed_receipt(100, 5, &signer, &secret_keys, &pub_key_set);

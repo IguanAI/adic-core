@@ -6,12 +6,13 @@
 //! 3. Threshold signature aggregation
 //! 4. Signature verification
 
+use std::sync::Arc;
+
 use adic_crypto::{BLSThresholdSigner, Keypair, ThresholdConfig};
 use adic_pouw::{
     BLSCoordinator, BLSCoordinatorConfig, DKGManager, SigningRequestId, DST_TASK_RECEIPT,
 };
 use adic_types::PublicKey;
-use std::sync::Arc;
 
 #[tokio::test]
 async fn test_full_dkg_to_signing_workflow() {
@@ -22,7 +23,7 @@ async fn test_full_dkg_to_signing_workflow() {
     let epoch_id = 1;
 
     // Step 1: Setup - Create DKG manager
-    let dkg_manager = Arc::new(DKGManager::new());
+    let _dkg_manager = Arc::new(DKGManager::new());
 
     // Generate keypairs for committee members (for identification)
     let mut committee_members: Vec<PublicKey> = Vec::new();
@@ -83,7 +84,7 @@ async fn test_full_dkg_to_signing_workflow() {
     }
 
     // Distribute commitments to all participants (including their own)
-    for (to_id, manager) in participant_managers.iter().enumerate() {
+    for manager in participant_managers.iter() {
         for commitment in &commitments {
             manager
                 .add_commitment(epoch_id, commitment.clone())
@@ -105,7 +106,7 @@ async fn test_full_dkg_to_signing_workflow() {
     }
 
     // Distribute shares to intended recipients
-    for (from_id, shares) in all_shares.iter().enumerate() {
+    for shares in all_shares.iter() {
         for share in shares {
             let to_id = share.to;
             if to_id < participant_managers.len() {

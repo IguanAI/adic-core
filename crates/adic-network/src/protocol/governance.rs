@@ -3,17 +3,18 @@
 //! Network layer for governance messages (PoUW III §3).
 //! Integrates with the adic-governance crate for proposal, voting, and receipt processing.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, RwLock};
-use tracing::{debug, info, warn};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use adic_crypto::bls::{BLSSignature, BLSSignatureShare, BLSThresholdSigner, ThresholdConfig};
 use adic_types::{AdicError, MessageId, PublicKey, Result as AdicResult};
+use serde::{Deserialize, Serialize};
 use threshold_crypto::PublicKeySet;
+use tokio::sync::{mpsc, RwLock};
+use tracing::{debug, info, warn};
 
 /// Type alias for proposal votes (voter public key -> vote choice)
 type ProposalVotes = HashMap<PublicKey, String>;

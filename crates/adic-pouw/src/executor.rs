@@ -1,17 +1,19 @@
-use crate::error::{PoUWError, Result};
-use crate::types::{
-    ComputationType, ExecutionMetrics, ExecutionProof, Hash, ProofType, ResourceRequirements, Task,
-    TaskType, WorkResult,
-};
+use std::{sync::Arc, time::Instant};
+
 use adic_crypto::Keypair;
 use adic_types::PublicKey;
 use blake3;
 use chrono::Utc;
-use std::sync::Arc;
-use std::time::Instant;
-use tokio::sync::RwLock;
-use tokio::time::timeout;
+use tokio::{sync::RwLock, time::timeout};
 use tracing::info;
+
+use crate::{
+    error::{PoUWError, Result},
+    types::{
+        ComputationType, ExecutionMetrics, ExecutionProof, Hash, ProofType, ResourceRequirements,
+        Task, TaskType, WorkResult,
+    },
+};
 
 /// Task executor with resource limits and proof generation
 pub struct TaskExecutor {
@@ -242,10 +244,10 @@ impl TaskExecutor {
     /// Perform the actual computation
     async fn do_computation(
         &self,
-        _task: &Task,
+        task: &Task,
         input_data: &[u8],
         computation_type: &ComputationType,
-        _resource_requirements: &ResourceRequirements,
+        resource_requirements: &ResourceRequirements,
     ) -> Result<(Vec<u8>, ExecutionProof)> {
         let mut intermediate_states = Vec::new();
 
@@ -279,28 +281,116 @@ impl TaskExecutor {
             ComputationType::ModelInference => {
                 #[cfg(feature = "ml-inference")]
                 {
-                    // ⚠️ PLACEHOLDER IMPLEMENTATION - DO NOT USE IN PRODUCTION
-                    //
-                    // This placeholder returns deterministic fake results for testing.
-                    // For production, integrate a real ML runtime:
-                    // - ONNX Runtime: https://onnxruntime.ai/
-                    // - TensorFlow Lite: https://www.tensorflow.org/lite
-                    // - Candle (Rust): https://github.com/huggingface/candle
-                    //
-                    // Enable with: cargo build --features ml-inference
-                    warn!("⚠️ Using placeholder ML inference - not suitable for production");
-                    let output = format!("inference_result_{}", hex::encode(&task.task_id[..8]));
-                    intermediate_states.push(blake3::hash(output.as_bytes()).into());
-                    output.into_bytes()
+                    use crate::ml::{InferenceConfig, InferenceRequest, OnnxExecutor};
+
+                    // Parse ML task input format:
+                    // First 4 bytes: model size (u32 little-endian)
+                    // Next model_size bytes: ONNX model
+                    // Next 4 bytes: number of shape dimensions (u32 little-endian)
+                    // Next dims*4 bytes: shape dimensions (each u32 little-endian)
+                    // Remaining bytes: input tensor data (f32 little-endian)
+                    if input_data.len() < 8 {
+                        return Err(PoUWError::InvalidTaskInput(
+                            "ML input too short - need at least 8 bytes for headers".to_string(),
+                        ));
+                    }
+
+                    let model_size = u32::from_le_bytes([
+                        input_data[0],
+                        input_data[1],
+                        input_data[2],
+                        input_data[3],
+                    ]) as usize;
+
+                    if input_data.len() < 4 + model_size + 4 {
+                        return Err(PoUWError::InvalidTaskInput(format!(
+                            "ML input too short - model_size={} but only {} bytes available",
+                            model_size,
+                            input_data.len()
+                        )));
+                    }
+
+                    let model_bytes = &input_data[4..4 + model_size];
+                    let shape_header_start = 4 + model_size;
+                    let num_dims = u32::from_le_bytes([
+                        input_data[shape_header_start],
+                        input_data[shape_header_start + 1],
+                        input_data[shape_header_start + 2],
+                        input_data[shape_header_start + 3],
+                    ]) as usize;
+
+                    let shape_start = shape_header_start + 4;
+                    if input_data.len() < shape_start + num_dims * 4 {
+                        return Err(PoUWError::InvalidTaskInput(
+                            "ML input too short for shape dimensions".to_string(),
+                        ));
+                    }
+
+                    let input_shape: Vec<usize> = (0..num_dims)
+                        .map(|i| {
+                            let offset = shape_start + i * 4;
+                            u32::from_le_bytes([
+                                input_data[offset],
+                                input_data[offset + 1],
+                                input_data[offset + 2],
+                                input_data[offset + 3],
+                            ]) as usize
+                        })
+                        .collect();
+
+                    let tensor_start = shape_start + num_dims * 4;
+                    let tensor_data = &input_data[tensor_start..];
+
+                    // Create ONNX executor with resource limits from task
+                    let config = InferenceConfig {
+                        max_inference_time_ms: resource_requirements.max_cpu_ms,
+                        max_model_size_bytes: (resource_requirements.max_storage_mb * 1024 * 1024)
+                            as usize,
+                        max_input_size_bytes: (resource_requirements.max_memory_mb * 1024 * 1024)
+                            as usize
+                            / 2,
+                        max_output_size_bytes: (resource_requirements.max_memory_mb * 1024 * 1024)
+                            as usize
+                            / 2,
+                        intra_op_num_threads: 1, // Single-threaded for determinism
+                        ..Default::default()
+                    };
+
+                    let executor = OnnxExecutor::new(config).map_err(|e| {
+                        PoUWError::Other(format!("Failed to create ML executor: {}", e))
+                    })?;
+
+                    let request = InferenceRequest {
+                        model_bytes,
+                        input_data: tensor_data,
+                        input_shape,
+                        input_name: None,
+                    };
+
+                    let result = executor
+                        .run_inference(&request)
+                        .map_err(|e| PoUWError::Other(format!("ML inference failed: {}", e)))?;
+
+                    info!(
+                        task_id = hex::encode(&task.task_id[..8]),
+                        inference_time_ms = result.execution_time_ms,
+                        output_size = result.output_data.len(),
+                        "ML inference completed"
+                    );
+
+                    // Add intermediate state for proof
+                    intermediate_states.push(result.output_hash);
+
+                    result.output_data
                 }
                 #[cfg(not(feature = "ml-inference"))]
                 {
-                    // ML inference not available in production builds
+                    // Silence unused variable warnings when feature is disabled
+                    let _ = (task, resource_requirements);
+                    // ML inference not available without feature flag
                     return Err(PoUWError::UnsupportedTaskType(
                         "ML inference requires 'ml-inference' feature flag. \
-                         This feature is experimental and requires integration with \
-                         a real ML runtime (ONNX, TensorFlow Lite, or Candle) before \
-                         production use."
+                         Enable with: cargo build --features ml-inference"
                             .to_string(),
                     ));
                 }
@@ -518,9 +608,10 @@ impl TaskExecutor {
 
 #[cfg(test)]
 mod tests {
+    use adic_economics::types::AdicAmount;
+
     use super::*;
     use crate::types::{FinalityStatus, TaskStatus};
-    use adic_economics::types::AdicAmount;
 
     fn create_test_task(computation_type: ComputationType) -> Task {
         Task {

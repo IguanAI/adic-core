@@ -8,18 +8,22 @@
 //!
 //! These tests ensure the protocol maintains consensus under adverse network conditions.
 
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
 use adic_consensus::admissibility::AdmissibilityChecker;
 use adic_types::{AdicFeatures, AdicMessage, AdicMeta, AdicParams, MessageId, PublicKey};
 use chrono::Utc;
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio::time::sleep;
 
 // ==================== Simulated Network Layer ====================
 
 /// Simulates network conditions for testing
 #[derive(Clone)]
+#[allow(dead_code)] // Some fields reserved for future use
 struct SimulatedNetwork {
     /// Base latency in milliseconds
     base_latency_ms: u64,
@@ -92,12 +96,14 @@ impl SimulatedNetwork {
     }
 
     /// Clear statistics
+    #[allow(dead_code)] // Available for future test scenarios
     fn clear_stats(&self) {
         self.dropped.lock().unwrap().clear();
         self.in_flight.lock().unwrap().clear();
     }
 }
 
+#[allow(dead_code)] // Some fields for future diagnostics
 struct NetworkStats {
     in_flight_count: usize,
     dropped_count: usize,
@@ -284,7 +290,7 @@ async fn test_high_jitter_tolerance() {
 
     for i in 1..10 {
         let parent_id = chain.last().unwrap().compute_id();
-        let msg = create_test_message(vec![parent_id], i as u8, vec![i]);
+        let msg = create_test_message(vec![parent_id], i, vec![i]);
         chain.push(msg);
     }
 
@@ -583,6 +589,15 @@ async fn test_admissibility_under_stress() {
         beta: 1.0,
         mu: 1.0,
         gamma: 0.9,
+        walk_num_steps: 15,
+        walk_num_walkers: 3,
+        walk_restart_prob: 0.1,
+        walk_temperature: 1.0,
+        // F2 topological finality parameters
+        epsilon: 0.1,
+        max_betti_d: 2,
+        min_persistence: 0.01,
+        f2_timeout_ms: 2000,
     };
     let _checker = AdmissibilityChecker::new(params);
 

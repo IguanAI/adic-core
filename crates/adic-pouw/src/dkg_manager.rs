@@ -15,13 +15,14 @@
 //! - Malicious shares are detected and rejected
 //! - Works with up to t-1 dishonest participants
 
-use crate::{PoUWError, Result};
+use std::{collections::HashMap, sync::Arc};
+
 use adic_crypto::{DKGCeremony, DKGCommitment, DKGShare, DKGState, ThresholdConfig};
-use std::collections::HashMap;
-use std::sync::Arc;
 use threshold_crypto::{PublicKeySet, SecretKeyShare};
 use tokio::sync::RwLock;
 use tracing::{debug, info};
+
+use crate::{PoUWError, Result};
 
 /// Stores DKG results for committee epochs
 #[derive(Clone)]

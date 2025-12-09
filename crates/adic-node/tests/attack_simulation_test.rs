@@ -9,6 +9,8 @@
 //!
 //! These tests ensure the protocol's defensive mechanisms work correctly.
 
+use std::sync::Arc;
+
 use adic_governance::{
     overlap_penalties::OverlapPenaltyTracker,
     types::{Ballot, GovernanceProposal, GovernanceVote},
@@ -16,7 +18,6 @@ use adic_governance::{
 };
 use adic_types::{canonical_hash, PublicKey};
 use chrono::Utc;
-use std::sync::Arc;
 
 // ==================== Test Helpers ====================
 

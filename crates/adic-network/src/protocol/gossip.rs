@@ -1,7 +1,10 @@
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
+use adic_types::{AdicError, AdicMessage, AxisPhi, MessageId, Result};
 use libp2p::{
     gossipsub::{
         Behaviour as Gossipsub, ConfigBuilder, Event as GossipsubEvent, IdentTopic as Topic,
@@ -15,7 +18,6 @@ use tokio::sync::{mpsc, RwLock};
 use tracing::{debug, info, warn};
 
 use crate::protocol::{AxisOverlay, DKGMessage};
-use adic_types::{AdicError, AdicMessage, AxisPhi, MessageId, Result};
 
 #[derive(Debug, Clone)]
 pub struct GossipConfig {
@@ -544,9 +546,10 @@ impl GossipProtocol {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, PublicKey};
     use libp2p::identity::Keypair;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_gossip_protocol_creation() {

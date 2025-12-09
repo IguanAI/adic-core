@@ -1,12 +1,13 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
+use adic_types::{MessageId, PublicKey, Result};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, RwLock};
 use tracing::{debug, info, warn};
-
-use adic_types::{MessageId, PublicKey, Result};
 
 #[derive(Debug, Clone)]
 pub struct ConsensusConfig {

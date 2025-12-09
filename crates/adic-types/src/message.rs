@@ -1,7 +1,9 @@
-use crate::{canonical_hash, AdicFeatures, MessageId, PublicKey, Signature, ValueTransfer};
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+
+use crate::{canonical_hash, AdicFeatures, MessageId, PublicKey, Signature, ValueTransfer};
 
 /// Domain Separation Tags for cryptographic signatures (PoUW III §10.3)
 ///

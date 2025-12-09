@@ -3,10 +3,10 @@
 //! Implements p-adic ultrametric structure for consensus security as specified in the whitepaper.
 //! Enforces multi-axis diversity via p-adic ball membership and distance calculations.
 
+use std::collections::HashSet;
+
 use adic_math::{ball_id, count_distinct_balls, vp_diff};
 use adic_types::{AdicError, AdicFeatures, AdicMessage, AdicParams, AxisId, QpDigits, Result};
-use blake3::Hasher;
-use std::collections::HashSet;
 
 /// Ultrametric security validator for enforcing p-adic constraints
 pub struct UltrametricValidator {
@@ -139,44 +139,6 @@ impl UltrametricValidator {
         score
     }
 
-    /// Generate cryptographic proof of ball membership
-    pub fn generate_ball_proof(
-        &self,
-        features: &AdicFeatures,
-        axis: AxisId,
-        radius: usize,
-    ) -> BallMembershipProof {
-        let ball_id = self.compute_ball_id(features, axis, radius);
-
-        // Create proof hash: H(features || axis || radius || ball_id)
-        let mut hasher = Hasher::new();
-
-        // Hash feature data
-        if let Some(phi) = features.get_axis(axis) {
-            hasher.update(&phi.qp_digits.to_bytes());
-        }
-
-        hasher.update(&axis.0.to_le_bytes());
-        hasher.update(&(radius as u32).to_le_bytes());
-        hasher.update(&ball_id);
-
-        let proof_hash = hasher.finalize();
-
-        BallMembershipProof {
-            axis,
-            radius,
-            ball_id,
-            proof: proof_hash.as_bytes().to_vec(),
-        }
-    }
-
-    /// Verify a ball membership proof
-    pub fn verify_ball_proof(&self, features: &AdicFeatures, proof: &BallMembershipProof) -> bool {
-        // Recompute the proof and compare
-        let computed_proof = self.generate_ball_proof(features, proof.axis, proof.radius);
-        computed_proof.proof == proof.proof && computed_proof.ball_id == proof.ball_id
-    }
-
     /// Check if a set of features covers diverse p-adic neighborhoods
     pub fn verify_neighborhood_coverage(
         &self,
@@ -238,63 +200,12 @@ impl UltrametricValidator {
     }
 }
 
-/// Proof of membership in a p-adic ball
-#[derive(Debug, Clone, PartialEq)]
-pub struct BallMembershipProof {
-    pub axis: AxisId,
-    pub radius: usize,
-    pub ball_id: Vec<u8>,
-    pub proof: Vec<u8>,
-}
-
-/// Ultrametric security attestation for finality
-pub struct UltrametricAttestation {
-    /// Message being attested
-    pub message_id: Vec<u8>,
-    /// Ball proofs for each axis
-    pub ball_proofs: Vec<BallMembershipProof>,
-    /// Security score
-    pub security_score: f64,
-    /// Signature over the attestation
-    pub signature: Vec<u8>,
-}
-
-impl UltrametricAttestation {
-    /// Create a new attestation
-    pub fn new(
-        message_id: Vec<u8>,
-        ball_proofs: Vec<BallMembershipProof>,
-        security_score: f64,
-    ) -> Self {
-        Self {
-            message_id,
-            ball_proofs,
-            security_score,
-            signature: vec![], // To be filled by signing
-        }
-    }
-
-    /// Compute hash for signing
-    pub fn compute_hash(&self) -> Vec<u8> {
-        let mut hasher = Hasher::new();
-        hasher.update(&self.message_id);
-
-        for proof in &self.ball_proofs {
-            hasher.update(&proof.axis.0.to_le_bytes());
-            hasher.update(&proof.ball_id);
-            hasher.update(&proof.proof);
-        }
-
-        hasher.update(&self.security_score.to_le_bytes());
-        hasher.finalize().as_bytes().to_vec()
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicMeta, AxisPhi, MessageId, PublicKey};
     use chrono::Utc;
+
+    use super::*;
 
     fn create_test_params() -> AdicParams {
         AdicParams {
@@ -390,21 +301,6 @@ mod tests {
         let (passed, counts) = validator.verify_c2_diversity(&parent_features).unwrap();
         assert!(passed);
         assert!(counts.iter().all(|&c| c >= 3));
-    }
-
-    #[test]
-    fn test_ball_membership_proof() {
-        let params = create_test_params();
-        let validator = UltrametricValidator::new(params);
-
-        let features = AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(42, 3, 5))]);
-
-        let proof = validator.generate_ball_proof(&features, AxisId(0), 2);
-        assert!(validator.verify_ball_proof(&features, &proof));
-
-        // Different features should fail verification
-        let other_features = AdicFeatures::new(vec![AxisPhi::new(0, QpDigits::from_u64(43, 3, 5))]);
-        assert!(!validator.verify_ball_proof(&other_features, &proof));
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub mod copyover;
 pub mod economics_api;
 pub mod events;
 pub mod genesis;
+pub mod genesis_keys;
 pub mod logging;
 pub mod metrics;
 pub mod node;

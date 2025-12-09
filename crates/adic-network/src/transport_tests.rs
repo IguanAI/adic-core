@@ -1,8 +1,10 @@
 #[cfg(test)]
 mod tests {
-    use crate::transport::*;
-    use libp2p::identity::Keypair;
     use std::time::Duration;
+
+    use libp2p::identity::Keypair;
+
+    use crate::transport::*;
 
     #[test]
     fn test_transport_config_default() {

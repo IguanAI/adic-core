@@ -1,8 +1,9 @@
+use std::collections::HashSet;
+
 use adic_types::{
     AdicFeatures, AdicMessage, AdicMeta, AdicParams, AxisPhi, MessageId, PublicKey, QpDigits,
 };
 use chrono::Utc;
-use std::collections::HashSet;
 
 /// Test that messages form proper d-simplices with d+1 parents
 #[test]

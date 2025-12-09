@@ -3,12 +3,16 @@
 //! Tests the integration between foundation layer (VRF, Quorum, Challenges, App Common)
 //! and application layer (Storage Market, PoUW, Governance) modules.
 
-use adic_app_common::escrow::{EscrowManager, EscrowType};
+use std::sync::Arc;
+
+use adic_app_common::escrow::EscrowManager;
 use adic_challenges::{ChallengeConfig, ChallengeWindowManager};
 use adic_consensus::ReputationTracker;
-use adic_economics::storage::MemoryStorage;
-use adic_economics::types::{AccountAddress, AdicAmount};
-use adic_economics::BalanceManager;
+use adic_economics::{
+    storage::MemoryStorage,
+    types::{AccountAddress, AdicAmount},
+    BalanceManager,
+};
 use adic_pouw::{
     ComputationType, FinalityStatus as PoUWFinalityStatus, ResourceRequirements, Task, TaskManager,
     TaskManagerConfig, TaskStatus, TaskType, WorkerSelectionConfig, WorkerSelector,
@@ -18,9 +22,9 @@ use adic_storage_market::*;
 use adic_types::{AdicFeatures, AdicMessage, AdicMeta, PublicKey};
 use adic_vrf::{VRFCommit, VRFOpen, VRFService};
 use chrono::Utc;
-use std::sync::Arc;
 
 /// Test fixture for cross-module integration
+#[allow(dead_code)] // Fields stored for ownership, used during construction
 struct IntegrationFixture {
     // Foundation layer
     balance_manager: Arc<BalanceManager>,
@@ -58,9 +62,11 @@ impl IntegrationFixture {
         let challenge_manager = Arc::new(ChallengeWindowManager::new(ChallengeConfig::default()));
 
         // Storage Market setup
-        let mut intent_config = IntentConfig::default();
-        intent_config.min_client_reputation = 0.0; // Disable for tests
-        intent_config.min_deposit = AdicAmount::ZERO; // Disable deposit for tests
+        let intent_config = IntentConfig {
+            min_client_reputation: 0.0,    // Disable for tests
+            min_deposit: AdicAmount::ZERO, // Disable deposit for tests
+            ..Default::default()
+        };
 
         let intent_manager = Arc::new(IntentManager::new(
             intent_config,
@@ -260,7 +266,7 @@ async fn test_vrf_quorum_pouw_integration() {
     println!("   ✓ Quorum selected: {} members", quorum.members.len());
     println!("   ✓ Total size: {}", quorum.total_size);
     assert!(
-        quorum.members.len() > 0,
+        !quorum.members.is_empty(),
         "Quorum should have at least one member"
     );
     assert!(quorum.members.len() <= quorum.total_size);
@@ -356,7 +362,7 @@ async fn test_escrow_storage_challenge_integration() {
         .await
         .unwrap();
 
-    println!("   ✓ Intent published: {}", hex::encode(&intent_id));
+    println!("   ✓ Intent published: {}", hex::encode(intent_id));
 
     // Finalize intent
     fixture
@@ -441,7 +447,7 @@ async fn test_escrow_storage_challenge_integration() {
     println!("   ✓ Storage deal created and finalized");
     println!("   ✓ Challenge window opened and challenge submitted");
     println!("   ✓ All modules working together");
-    assert!(true, "Cross-module steps completed");
+    // Test passes if we reach this point without panics
 
     println!("\n✅ Escrow → Storage → Challenge integration successful!");
 }
@@ -483,7 +489,7 @@ async fn test_pouw_reputation_integration() {
         .await
         .unwrap();
 
-    println!("   ✓ Task submitted: {}", hex::encode(&task_id));
+    println!("   ✓ Task submitted: {}", hex::encode(task_id));
 
     // Finalize task before worker selection
     fixture
@@ -592,7 +598,7 @@ async fn test_full_stack_integration() {
         .publish_intent(intent)
         .await
         .unwrap();
-    println!("   ✓ Intent: {}", hex::encode(&intent_id));
+    println!("   ✓ Intent: {}", hex::encode(intent_id));
 
     // 3. Challenge window for storage deal
     println!("\n3️⃣ Challenges: Opening challenge window");
@@ -632,7 +638,7 @@ async fn test_full_stack_integration() {
         .submit_task(task.clone(), epoch)
         .await
         .unwrap();
-    println!("   ✓ Task: {}", hex::encode(&task_id));
+    println!("   ✓ Task: {}", hex::encode(task_id));
 
     // 5. Quorum validates task result
     println!("\n5️⃣ Quorum: Validator selection");
@@ -1250,7 +1256,7 @@ async fn test_pouw_storage_dispute_resolution() {
         .await
         .unwrap();
 
-    println!("   ✓ Arbitration task created: {}", hex::encode(&task_id));
+    println!("   ✓ Arbitration task created: {}", hex::encode(task_id));
 
     // STEP 5: High-reputation arbitrators selected
     println!("\n5️⃣ Quorum: Selecting high-reputation arbitrators");

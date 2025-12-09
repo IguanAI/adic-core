@@ -1,5 +1,6 @@
-use crate::padic::vp_diff;
 use adic_types::features::QpDigits;
+
+use crate::padic::vp_diff;
 
 pub fn padic_distance(x: &QpDigits, y: &QpDigits) -> f64 {
     assert_eq!(x.p, y.p, "Cannot compute distance between different primes");

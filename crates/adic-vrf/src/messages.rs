@@ -132,9 +132,10 @@ impl VRFState {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta};
     use chrono::Utc;
+
+    use super::*;
 
     #[test]
     fn test_vrf_commit_verification() {

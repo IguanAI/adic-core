@@ -1,9 +1,5 @@
-use crate::treasury::TreasuryExecutor;
-use crate::types::{
-    GovernanceProposal, GovernanceReceipt, GovernanceVote, ProposalStatus, VoteResult,
-};
-use crate::voting::VotingEngine;
-use crate::{GovernanceError, Result};
+use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc, time::Duration};
+
 use adic_app_common::{FinalityAdapter, FinalityPolicy, NetworkMetadataRegistry, ParameterStore};
 use adic_consensus::ReputationTracker;
 use adic_crypto::{BLSSignature, BLSThresholdSigner};
@@ -12,13 +8,15 @@ use adic_quorum::QuorumSelector;
 use adic_types::{MessageId, PublicKey};
 use blake3;
 use chrono::{DateTime, Utc};
-use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
+
+use crate::{
+    treasury::TreasuryExecutor,
+    types::{GovernanceProposal, GovernanceReceipt, GovernanceVote, ProposalStatus, VoteResult},
+    voting::VotingEngine,
+    GovernanceError, Result,
+};
 
 /// Domain Separation Tag for governance receipt signatures
 pub const DST_GOVERNANCE_RECEIPT: &[u8] = b"ADIC-GOV-R-v1";
@@ -963,9 +961,10 @@ impl ProposalLifecycleManager {
 
 #[cfg(test)]
 mod tests {
+    use adic_types::PublicKey;
+
     use super::*;
     use crate::types::ProposalClass;
-    use adic_types::PublicKey;
 
     fn create_test_config() -> LifecycleConfig {
         LifecycleConfig {

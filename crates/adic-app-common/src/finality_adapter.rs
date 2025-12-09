@@ -15,14 +15,18 @@
 //!
 //! Where T_F1 and T_F2 are empirical P95 finality times.
 
-use crate::error::{AppError, Result};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
 use adic_finality::FinalityEngine;
 use adic_types::MessageId;
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tracing::{debug, info};
+
+use crate::error::{AppError, Result};
 
 /// Finality policy for different artifact types
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

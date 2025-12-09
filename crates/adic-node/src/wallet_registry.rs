@@ -1,10 +1,9 @@
+use std::{collections::HashMap, sync::Arc, time::Instant};
+
 use adic_economics::AccountAddress;
 use adic_types::PublicKey;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Instant;
 use tokio::sync::RwLock;
 use tracing::{debug, error, info, warn};
 
@@ -335,9 +334,10 @@ pub struct RegistryStats {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_crypto::Keypair;
     use adic_storage::{StorageConfig, StorageEngine};
+
+    use super::*;
 
     fn create_test_storage() -> Arc<StorageEngine> {
         Arc::new(

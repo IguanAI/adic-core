@@ -45,6 +45,23 @@ tracing = { workspace = true }
 # Utilities
 chrono = { workspace = true }
 
+# ML Inference (optional)
+# Note: download-binaries feature will download ONNX Runtime during build
+# For production, set ORT_LIB_LOCATION to pre-installed ONNX Runtime
+ort = { version = "2.0.0-rc.10", optional = true, default-features = false, features = ["ndarray", "download-binaries"] }
+ndarray = { version = "0.16", optional = true }
+
+# ZK Proof Verification (optional)
+# SP1 zkVM - STARK-based proofs
+sp1-sdk = { version = "5.2", optional = true }
+
+# Halo2 - PLONK-based proofs (using PSE fork for better maintenance)
+halo2_proofs = { git = "https://github.com/privacy-scaling-explorations/halo2", tag = "v0.3.0", optional = true }
+# Must match the version expected by halo2_proofs v0.3.0
+halo2curves = { version = "0.6.1", optional = true }
+# Required for KZG params setup
+rand = { version = "0.8", optional = true }
+
 [dev-dependencies]
 tokio-test = "0.4"
 
@@ -55,13 +72,19 @@ default = []
 # WARNING: Do NOT enable in production - placeholder ZK verifier accepts any proof > 64 bytes
 dev-placeholders = []
 
-# Enable ML inference task type (experimental)
-# WARNING: Do NOT enable in production - uses placeholder implementation
-# Real ML inference requires integration with ONNX Runtime, TensorFlow Lite, or similar
-ml-inference = []
+# Enable ML inference task type with ONNX Runtime
+# Provides real ML model inference for PoUW tasks
+ml-inference = ["dep:ort", "dep:ndarray"]
 
 # SECURITY: Allow weak validation without re-execution (H5)
 # WARNING: Do NOT enable in production - bypasses deterministic re-execution security
 # This allows proof-based verification when TaskExecutor/TaskStore/InputStore unavailable
 # Only for development/testing or emergency scenarios
 allow-weak-validation = []
+
+# ZK proof verification backends (mutually exclusive for verification)
+# Enable SP1 zkVM for ZK proof verification
+zk-sp1 = ["dep:sp1-sdk"]
+
+# Enable Halo2 for ZK proof verification
+zk-halo2 = ["dep:halo2_proofs", "dep:halo2curves", "dep:rand"]

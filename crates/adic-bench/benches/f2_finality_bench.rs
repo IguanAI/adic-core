@@ -152,12 +152,17 @@ fn bench_f2_finality_check(c: &mut Criterion) {
         let config = F2Config {
             dimension: 2,
             radius: 3,
-            axis: 0,
+            axes: vec![0],
+            rho: vec![2],
             epsilon: 0.5,
             timeout_ms: 10000, // Long timeout for benchmarking
             use_streaming: false,
             max_betti_d: 10,
             min_persistence: 0.01,
+            delta_rounds: 5,
+            use_future_cone: false,
+            alpha: 1.0,
+            beta: 1.0,
         };
 
         group.bench_with_input(BenchmarkId::from_parameter(size), &messages, |b, msgs| {

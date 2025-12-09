@@ -1,7 +1,9 @@
-use crate::{GovernanceError, Result};
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
+
+use crate::{GovernanceError, Result};
 
 /// Governable parameter with validation rules
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -500,8 +502,7 @@ impl ParameterRegistry {
 
     /// Save current parameter values to JSON file
     pub fn save_to_file(&self, path: &std::path::Path) -> Result<()> {
-        use std::fs::File;
-        use std::io::Write;
+        use std::{fs::File, io::Write};
 
         let json = serde_json::to_string_pretty(&self.current_values).map_err(|e| {
             GovernanceError::ParameterValidationFailed {
@@ -529,8 +530,7 @@ impl ParameterRegistry {
 
     /// Load parameter values from JSON file
     pub fn load_from_file(&mut self, path: &std::path::Path) -> Result<()> {
-        use std::fs::File;
-        use std::io::Read;
+        use std::{fs::File, io::Read};
 
         let mut file =
             File::open(path).map_err(|e| GovernanceError::ParameterValidationFailed {
@@ -666,8 +666,8 @@ mod tests {
         let constitutional = registry.get_by_class(GovernanceClass::Constitutional);
         let operational = registry.get_by_class(GovernanceClass::Operational);
 
-        assert!(constitutional.len() > 0);
-        assert!(operational.len() > 0);
+        assert!(!constitutional.is_empty());
+        assert!(!operational.is_empty());
 
         // p should be constitutional
         assert!(constitutional.iter().any(|p| p.key == "p"));

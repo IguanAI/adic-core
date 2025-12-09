@@ -1,13 +1,17 @@
-use crate::balance::BalanceManager;
-use crate::storage::TransactionRecord;
-use crate::supply::TokenSupply;
-use crate::treasury::TreasuryManager;
-use crate::types::{AccountAddress, AdicAmount, AllocationConfig, TransferEvent, TransferReason};
+use std::sync::Arc;
+
 use anyhow::{bail, Result};
 use chrono::{DateTime, Utc};
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::info;
+
+use crate::{
+    balance::BalanceManager,
+    storage::TransactionRecord,
+    supply::TokenSupply,
+    treasury::TreasuryManager,
+    types::{AccountAddress, AdicAmount, AllocationConfig, TransferEvent, TransferReason},
+};
 
 #[derive(Debug, Clone)]
 pub struct GenesisAllocation {

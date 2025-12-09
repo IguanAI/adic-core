@@ -1,8 +1,6 @@
 pub mod bls;
 pub mod consensus_crypto;
 pub mod dkg;
-pub mod feature_crypto;
-pub mod padic_crypto;
 pub mod security_params;
 pub mod standard_crypto;
 pub mod ultrametric_security;
@@ -10,13 +8,9 @@ pub mod ultrametric_security;
 #[cfg(test)]
 mod test_helpers;
 
-use adic_types::{AdicError, AdicMessage, PublicKey, Result, Signature};
-use ed25519_dalek::{Signature as DalekSignature, Signer, SigningKey, Verifier, VerifyingKey};
-use lru::LruCache;
-use rand::rngs::OsRng;
-use std::num::NonZeroUsize;
-use std::sync::Mutex;
+use std::{num::NonZeroUsize, sync::Mutex};
 
+use adic_types::{AdicError, AdicMessage, PublicKey, Result, Signature};
 pub use bls::{
     dst, generate_threshold_keys, BLSError, BLSSignature, BLSSignatureShare, BLSThresholdSigner,
     ThresholdConfig,
@@ -26,20 +20,19 @@ pub use consensus_crypto::{
     FinalityCertificate, HomologyProof, KCoreProof,
 };
 pub use dkg::{DKGCeremony, DKGCommitment, DKGResult, DKGShare, DKGState, ParticipantId};
-pub use feature_crypto::{
-    FeatureCommitment, FeatureEncoder, FeatureProof, FeatureProver, ProofType,
-};
-pub use padic_crypto::{
-    PadicCrypto, PadicKeyExchange, ProximityEncryption, UltrametricKeyDerivation,
-};
+use ed25519_dalek::{Signature as DalekSignature, Signer, SigningKey, Verifier, VerifyingKey};
+use lru::LruCache;
+use rand::rngs::OsRng;
 pub use security_params::{NetworkPhase, ParameterValidator, SecurityParams};
 pub use standard_crypto::{StandardCrypto, StandardKeyExchange, StandardSigner};
-pub use ultrametric_security::{BallMembershipProof, UltrametricAttestation, UltrametricValidator};
+pub use ultrametric_security::UltrametricValidator;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// A keypair for signing and verification
-#[derive(Clone)]
+#[derive(Clone, ZeroizeOnDrop)]
 pub struct Keypair {
     signing_key: SigningKey,
+    #[zeroize(skip)]
     public_key: PublicKey,
 }
 
@@ -68,6 +61,8 @@ impl Keypair {
         key_bytes.copy_from_slice(bytes);
 
         let signing_key = SigningKey::from_bytes(&key_bytes);
+        key_bytes.zeroize();
+
         let verifying_key = signing_key.verifying_key();
         let public_key = PublicKey::from_bytes(verifying_key.to_bytes());
 
@@ -94,10 +89,10 @@ impl Keypair {
     }
 }
 
+#[derive(ZeroizeOnDrop)]
 pub struct CryptoEngine {
     signing_key: Option<SigningKey>,
-    /// LRU cache for VerifyingKey objects to avoid repeated deserialization
-    /// Capacity: 1000 keys = ~32KB memory (32 bytes per key)
+    #[zeroize(skip)]
     verifying_key_cache: Mutex<LruCache<[u8; 32], VerifyingKey>>,
 }
 
@@ -111,7 +106,9 @@ impl CryptoEngine {
     pub fn new() -> Self {
         Self {
             signing_key: None,
-            verifying_key_cache: Mutex::new(LruCache::new(NonZeroUsize::new(1000).unwrap())),
+            verifying_key_cache: Mutex::new(LruCache::new(
+                NonZeroUsize::new(1000).expect("1000 is non-zero"),
+            )),
         }
     }
 
@@ -145,7 +142,10 @@ impl CryptoEngine {
     ) -> Result<bool> {
         // Try to get cached VerifyingKey, or create and cache if not present
         let verifying_key = {
-            let mut cache = self.verifying_key_cache.lock().unwrap();
+            let mut cache = self
+                .verifying_key_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let key_bytes = *public_key.as_bytes();
 
             if let Some(cached_key) = cache.get(&key_bytes) {
@@ -180,9 +180,10 @@ impl CryptoEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, MessageId, QpDigits};
     use chrono::Utc;
+
+    use super::*;
 
     #[test]
     fn test_sign_and_verify() {

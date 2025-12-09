@@ -1,12 +1,11 @@
+use std::{collections::HashSet, sync::Arc};
+
 use adic_crypto::Keypair;
-use adic_storage::store::BackendType;
-use adic_storage::{StorageConfig, StorageEngine};
+use adic_storage::{store::BackendType, StorageConfig, StorageEngine};
 use adic_types::{
     AdicFeatures, AdicMessage, AdicMeta, AxisPhi, MessageId, QpDigits, DEFAULT_P, DEFAULT_PRECISION,
 };
 use chrono::Utc;
-use std::collections::HashSet;
-use std::sync::Arc;
 use tokio::sync::Barrier;
 
 fn create_test_message_with_features(

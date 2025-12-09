@@ -27,14 +27,18 @@
 //! // If voter is in coordinated ring: attenuated < original_credits
 //! ```
 
-use crate::metrics;
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
+    time::Instant,
+};
+
 use adic_types::PublicKey;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
-use std::time::Instant;
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
+
+use crate::metrics;
 
 /// Default sensitivity parameter (λ)
 const DEFAULT_LAMBDA: f64 = 2.0;
@@ -198,7 +202,7 @@ impl OverlapPenaltyTracker {
             } else {
                 // Take top 5 most frequent co-voters
                 let mut frequencies: Vec<f64> = overlap_freq.values().cloned().collect();
-                frequencies.sort_by(|a, b| b.partial_cmp(a).unwrap());
+                frequencies.sort_by(|a, b| b.total_cmp(a));
                 let top_k = frequencies.iter().take(5).copied().collect::<Vec<_>>();
                 top_k.iter().sum::<f64>() / top_k.len() as f64
             };
@@ -351,6 +355,99 @@ impl OverlapPenaltyTracker {
         }
 
         rings
+    }
+
+    /// Determine if a set of voters constitutes provable sybil overlap requiring slashing
+    ///
+    /// As specified in ADIC Yellow Paper Section 6.1:
+    /// "objective faults (invalid signature, malformed approvals, provable sybil overlap) trigger slashing"
+    ///
+    /// This method provides a threshold-based decision for when overlap constitutes "provable" sybil behavior.
+    ///
+    /// # Parameters
+    /// - `voters`: Set of voters to analyze
+    /// - `strict_threshold`: Minimum overlap frequency to be considered provable (default: 0.9)
+    /// - `min_participation`: Minimum proposal participation to have statistical significance (default: 10)
+    ///
+    /// # Returns
+    /// - `true` if the voters form a provable sybil ring that should be slashed
+    /// - `false` if evidence is insufficient for slashing
+    pub async fn is_provable_sybil_ring(
+        &self,
+        voters: &[PublicKey],
+        strict_threshold: f64,
+        min_participation: usize,
+    ) -> bool {
+        if voters.len() < 2 {
+            return false;
+        }
+
+        let stats = self.voter_stats.read().await;
+
+        // Check if all voters have sufficient participation
+        for voter in voters {
+            if let Some(voter_stats) = stats.get(voter) {
+                if voter_stats.participation_count < min_participation {
+                    // Insufficient data to prove sybil behavior
+                    return false;
+                }
+            } else {
+                // Voter not tracked
+                return false;
+            }
+        }
+
+        // Check pairwise overlap - ALL pairs must exceed strict threshold
+        for i in 0..voters.len() {
+            for j in (i + 1)..voters.len() {
+                let voter_a = &voters[i];
+                let voter_b = &voters[j];
+
+                if let Some(stats_a) = stats.get(voter_a) {
+                    if let Some(freq_ab) = stats_a.co_voting_frequency.get(voter_b) {
+                        if *freq_ab < strict_threshold {
+                            return false; // Not all pairs meet strict threshold
+                        }
+
+                        // Check reverse direction for symmetry
+                        if let Some(stats_b) = stats.get(voter_b) {
+                            if let Some(freq_ba) = stats_b.co_voting_frequency.get(voter_a) {
+                                if *freq_ba < strict_threshold {
+                                    return false;
+                                }
+                            } else {
+                                return false;
+                            }
+                        } else {
+                            return false;
+                        }
+                    } else {
+                        return false;
+                    }
+                } else {
+                    return false;
+                }
+            }
+        }
+
+        // All pairs exceed strict threshold with sufficient participation
+        // This is provable sybil behavior
+        true
+    }
+
+    /// Get the overlap score for a specific voter pair
+    ///
+    /// This can be used to provide evidence for slashing decisions
+    pub async fn get_overlap_score(&self, voter_a: &PublicKey, voter_b: &PublicKey) -> f64 {
+        let stats = self.voter_stats.read().await;
+
+        if let Some(stats_a) = stats.get(voter_a) {
+            if let Some(freq) = stats_a.co_voting_frequency.get(voter_b) {
+                return *freq;
+            }
+        }
+
+        0.0
     }
 
     /// Reset all statistics (for testing or governance reset)
@@ -539,6 +636,39 @@ mod tests {
         assert!(
             eta_lenient > eta_strict,
             "Higher lambda should result in stronger penalty"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_provable_sybil_debug() {
+        // Debug test to understand overlap calculation
+        let tracker = OverlapPenaltyTracker::new(2.0, 1.0, 20); // No decay for simpler math
+        let voters = create_test_voters(2);
+
+        // Record 15 proposals where both vote together
+        for i in 0..15u8 {
+            tracker.record_votes([i; 32], &[voters[0], voters[1]]).await;
+        }
+
+        // Check overlap scores
+        let overlap_01 = tracker.get_overlap_score(&voters[0], &voters[1]).await;
+        let overlap_10 = tracker.get_overlap_score(&voters[1], &voters[0]).await;
+
+        eprintln!("Overlap voter0->voter1: {}", overlap_01);
+        eprintln!("Overlap voter1->voter0: {}", overlap_10);
+
+        // Check provability at various thresholds
+        for threshold in &[0.5, 0.7, 0.8, 0.9, 0.95, 1.0] {
+            let provable = tracker
+                .is_provable_sybil_ring(&[voters[0], voters[1]], *threshold, 10)
+                .await;
+            eprintln!("Provable at threshold {}: {}", threshold, provable);
+        }
+
+        // They vote together 100% of the time, so overlap should be very high
+        assert!(
+            overlap_01 > 0.5,
+            "Overlap should be significant for voters who always vote together"
         );
     }
 }

@@ -147,8 +147,7 @@ impl AppParams {
 
     /// Load parameters from JSON file
     fn load_from_file(path: &std::path::Path) -> crate::Result<Self> {
-        use std::fs::File;
-        use std::io::Read;
+        use std::{fs::File, io::Read};
 
         let mut file = File::open(path).map_err(|e| {
             crate::AppError::InvalidConfiguration(format!("Failed to open params file: {}", e))
@@ -184,8 +183,7 @@ impl AppParams {
 
     /// Save parameters to JSON file
     pub fn save_to_file(&self, path: &std::path::Path) -> crate::Result<()> {
-        use std::fs::File;
-        use std::io::Write;
+        use std::{fs::File, io::Write};
 
         let json = serde_json::to_string_pretty(self).map_err(|e| {
             crate::AppError::InvalidConfiguration(format!("Failed to serialize params: {}", e))

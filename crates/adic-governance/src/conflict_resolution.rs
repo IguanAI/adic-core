@@ -6,11 +6,15 @@
 //! - Tie-breakers (finality time, quorum margin, lexicographic hash)
 //! - Energy-style convergence monitoring
 
-use crate::types::{GovernanceProposal, Hash, ProposalClass, ProposalStatus};
-use crate::{GovernanceError, Result};
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
+
+use crate::{
+    types::{GovernanceProposal, Hash, ProposalClass, ProposalStatus},
+    GovernanceError, Result,
+};
 
 /// Conflict set: proposals that mutually conflict
 #[derive(Debug, Clone)]
@@ -420,10 +424,11 @@ impl Default for ConflictResolver {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::types::ProposalStatus;
     use adic_types::PublicKey;
     use chrono::Utc;
+
+    use super::*;
+    use crate::types::ProposalStatus;
 
     fn create_test_proposal(
         id: u8,

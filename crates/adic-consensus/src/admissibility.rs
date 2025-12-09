@@ -1,13 +1,15 @@
+use std::sync::Arc;
+
 use adic_crypto::UltrametricValidator;
 use adic_math::{count_distinct_balls, vp_diff};
 use adic_types::{AdicError, AdicMessage, AdicParams, AxisId, QpDigits, Result};
-use std::sync::Arc;
 use tracing::info;
 
 #[derive(Debug, Clone)]
 pub struct AdmissibilityResult {
     pub score: f64,
     pub score_passed: bool, // S(x;A) >= d
+    pub c1_passed: bool,    // Explicit C1: ALL parents within ball on ALL axes
     pub c2_passed: bool,
     pub c3_passed: bool,
     pub is_admissible: bool,
@@ -15,13 +17,23 @@ pub struct AdmissibilityResult {
 }
 
 impl AdmissibilityResult {
-    pub fn new(score: f64, score_passed: bool, c2: bool, c3: bool, details: String) -> Self {
+    pub fn new(
+        score: f64,
+        score_passed: bool,
+        c1: bool,
+        c2: bool,
+        c3: bool,
+        details: String,
+    ) -> Self {
         Self {
             score,
             score_passed,
+            c1_passed: c1,
             c2_passed: c2,
             c3_passed: c3,
-            is_admissible: score_passed && c2 && c3,
+            // Per Yellow Paper §10.1: "Require S(x;A) ≥ d and (C2)–(C3)"
+            // Admissible iff score passes AND all C1, C2, C3 checks pass
+            is_admissible: c1 && c2 && c3 && score_passed,
             details,
         }
     }
@@ -40,6 +52,7 @@ pub struct AdmissibilityChecker {
     // Metrics counters - updated externally by incrementing directly
     pub admissibility_checks_total: Option<Arc<prometheus::IntCounter>>,
     pub admissibility_s_failures: Option<Arc<prometheus::IntCounter>>,
+    pub admissibility_c1_failures: Option<Arc<prometheus::IntCounter>>,
     pub admissibility_c2_failures: Option<Arc<prometheus::IntCounter>>,
     pub admissibility_c3_failures: Option<Arc<prometheus::IntCounter>>,
 }
@@ -55,6 +68,7 @@ impl AdmissibilityChecker {
             use_ultrametric: true,
             admissibility_checks_total: None,
             admissibility_s_failures: None,
+            admissibility_c1_failures: None,
             admissibility_c2_failures: None,
             admissibility_c3_failures: None,
         }
@@ -74,6 +88,7 @@ impl AdmissibilityChecker {
             use_ultrametric,
             admissibility_checks_total: None,
             admissibility_s_failures: None,
+            admissibility_c1_failures: None,
             admissibility_c2_failures: None,
             admissibility_c3_failures: None,
         }
@@ -84,11 +99,13 @@ impl AdmissibilityChecker {
         &mut self,
         admissibility_checks_total: Arc<prometheus::IntCounter>,
         admissibility_s_failures: Arc<prometheus::IntCounter>,
+        admissibility_c1_failures: Arc<prometheus::IntCounter>,
         admissibility_c2_failures: Arc<prometheus::IntCounter>,
         admissibility_c3_failures: Arc<prometheus::IntCounter>,
     ) {
         self.admissibility_checks_total = Some(admissibility_checks_total);
         self.admissibility_s_failures = Some(admissibility_s_failures);
+        self.admissibility_c1_failures = Some(admissibility_c1_failures);
         self.admissibility_c2_failures = Some(admissibility_c2_failures);
         self.admissibility_c3_failures = Some(admissibility_c3_failures);
     }
@@ -112,45 +129,49 @@ impl AdmissibilityChecker {
             )));
         }
 
-        // Use ultrametric validation if available for enhanced security
-        // IMPORTANT: In ultrametric mode, C2 should only reflect diversity.
-        // C1 (proximity) is represented by the score gate (score_passed).
-        let (score, score_passed, c2_result) =
-            if self.use_ultrametric && self.ultrametric_validator.is_some() {
-                let validator = self.ultrametric_validator.as_ref().unwrap();
+        // CRITICAL: Check explicit C1 constraint per paper Definition 2.2:
+        // (C1) vp(φj(x) − φj(ai)) ≥ ρj for ALL i (all parents) and ALL j (all axes)
+        // This is the PRIMARY security check - every parent must be within the p-adic ball
+        let c1_result = self.check_c1_all_parents(message, parent_features)?;
 
-                // Use ultrametric security score calculation (more rigorous)
-                let score = validator.compute_security_score(message, parent_features);
-                let score_passed = score >= self.params.d as f64;
+        // Compute score as secondary metric (for diagnostics/ranking)
+        let (score, score_passed, c2_result) = if let Some(validator) = self
+            .ultrametric_validator
+            .as_ref()
+            .filter(|_| self.use_ultrametric)
+        {
+            // Use ultrametric security score calculation
+            let score = validator.compute_security_score(message, parent_features);
+            let score_passed = score >= self.params.d as f64;
 
-                // Use ultrametric C2 diversity check
-                let (c2_passed_only, distinct_counts) = validator
-                    .verify_c2_diversity(parent_features)
-                    .unwrap_or((false, vec![]));
+            // Use ultrametric C2 diversity check
+            let (c2_passed_only, distinct_counts) = validator
+                .verify_c2_diversity(parent_features)
+                .unwrap_or((false, vec![]));
 
-                let c2_details = if !c2_passed_only {
-                    format!(
-                        "C2 failed (ultrametric): distinct counts {:?}",
-                        distinct_counts
-                    )
-                } else {
-                    String::new()
-                };
-
-                // Return C2 as diversity-only; C1 is handled by score_passed
-                (score, score_passed, (c2_passed_only, c2_details))
+            let c2_details = if !c2_passed_only {
+                format!(
+                    "C2 failed (ultrametric): distinct counts {:?}",
+                    distinct_counts
+                )
             } else {
-                // Fallback to standard validation
-                let score = self.compute_admissibility_score(message, parent_features);
-                let score_passed = score >= self.params.d as f64;
-                let c2_result = self.check_c2_diversity(parent_features)?;
-                (score, score_passed, c2_result)
+                String::new()
             };
+
+            (score, score_passed, (c2_passed_only, c2_details))
+        } else {
+            // Fallback to standard validation
+            let score = self.compute_admissibility_score(message, parent_features);
+            let score_passed = score >= self.params.d as f64;
+            let c2_result = self.check_c2_diversity(parent_features)?;
+            (score, score_passed, c2_result)
+        };
 
         let c3_result = self.check_c3_reputation(parent_reputations)?;
 
         let details = format!(
-            "Score: {:.2} (>= {}), C2: {} (diversity), C3: {} (reputation)",
+            "C1: {} (all-parents proximity), Score: {:.2} (>= {}), C2: {} (diversity), C3: {} (reputation)",
+            if c1_result.0 { "PASS" } else { &c1_result.1 },
             score,
             self.params.d,
             if c2_result.0 { "PASS" } else { &c2_result.1 },
@@ -160,6 +181,7 @@ impl AdmissibilityChecker {
         let result = AdmissibilityResult::new(
             score,
             score_passed,
+            c1_result.0,
             c2_result.0,
             c3_result.0,
             details.clone(),
@@ -168,6 +190,11 @@ impl AdmissibilityChecker {
         // Update metrics for failures
         if !score_passed {
             if let Some(ref counter) = self.admissibility_s_failures {
+                counter.inc();
+            }
+        }
+        if !c1_result.0 {
+            if let Some(ref counter) = self.admissibility_c1_failures {
                 counter.inc();
             }
         }
@@ -188,17 +215,71 @@ impl AdmissibilityChecker {
             score = score,
             score_threshold = self.params.d,
             score_passed = score_passed,
+            c1_passed = c1_result.0,
             c2_passed = c2_result.0,
             c3_passed = c3_result.0,
             is_admissible = result.is_admissible,
             parent_count = parent_features.len(),
-            min_reputation = parent_reputations.iter().min_by(|a, b| a.partial_cmp(b).unwrap()).copied().unwrap_or(0.0),
+            min_reputation = parent_reputations.iter().copied().min_by(|a, b| a.total_cmp(b)).unwrap_or(0.0),
             sum_reputation = parent_reputations.iter().sum::<f64>(),
             details = %details,
             "🔍 Admissibility checked"
         );
 
         Ok(result)
+    }
+
+    /// Check C1: ALL parents must be within the p-adic ball for ALL axes
+    /// Per paper Definition 2.2: vp(φj(x) − φj(ai)) ≥ ρj for all i, for all j
+    ///
+    /// This is the critical security check that prevents adversarial out-of-ball attachments.
+    /// Unlike the score-based approach (which only requires one close parent per axis),
+    /// this enforces that EVERY parent is within the required radius on EVERY axis.
+    fn check_c1_all_parents(
+        &self,
+        message: &AdicMessage,
+        parent_features: &[Vec<QpDigits>],
+    ) -> Result<(bool, String)> {
+        for (axis_idx, &radius) in self.params.rho.iter().enumerate() {
+            let axis_id = AxisId(axis_idx as u32);
+            let msg_phi = match message.features.get_axis(axis_id) {
+                Some(phi) => &phi.qp_digits,
+                None => {
+                    return Ok((
+                        false,
+                        format!("C1 failed: message missing axis {}", axis_idx),
+                    ));
+                }
+            };
+
+            // Check EVERY parent on this axis
+            for (parent_idx, parent_axis_features) in parent_features.iter().enumerate() {
+                let parent_phi = match parent_axis_features.get(axis_idx) {
+                    Some(phi) => phi,
+                    None => {
+                        return Ok((
+                            false,
+                            format!("C1 failed: parent {} missing axis {}", parent_idx, axis_idx),
+                        ));
+                    }
+                };
+
+                let valuation = vp_diff(msg_phi, parent_phi);
+
+                // C1 requirement: vp(φj(x) − φj(ai)) ≥ ρj
+                if valuation < radius {
+                    return Ok((
+                        false,
+                        format!(
+                            "C1 failed: parent {} on axis {} has vp={} < ρ={}",
+                            parent_idx, axis_idx, valuation, radius
+                        ),
+                    ));
+                }
+            }
+        }
+
+        Ok((true, String::new()))
     }
 
     fn check_c2_diversity(&self, parent_features: &[Vec<QpDigits>]) -> Result<(bool, String)> {
@@ -231,8 +312,8 @@ impl AdmissibilityChecker {
     fn check_c3_reputation(&self, parent_reputations: &[f64]) -> Result<(bool, String)> {
         let min_rep = parent_reputations
             .iter()
-            .min_by(|a, b| a.partial_cmp(b).unwrap())
             .copied()
+            .min_by(|a, b| a.total_cmp(b))
             .unwrap_or(0.0);
 
         if min_rep < self.params.r_min {
@@ -365,9 +446,10 @@ impl AdmissibilityChecker {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use adic_types::{AdicFeatures, AdicMeta, AxisPhi, MessageId, PublicKey};
     use chrono::Utc;
+
+    use super::*;
 
     fn create_test_message(d: u32) -> AdicMessage {
         let parents = (0..=d).map(|i| MessageId::new(&[i as u8])).collect();
@@ -488,5 +570,142 @@ mod tests {
             score,
             expected_score
         );
+    }
+
+    #[test]
+    fn test_c1_all_parents_check() {
+        // Test the explicit C1 check: ALL parents must be within the p-adic ball
+        // Per paper Definition 2.2: vp(φj(x) − φj(ai)) ≥ ρj for ALL i, ALL j
+
+        let p = 3;
+        let d = 2;
+        let rho = vec![2, 2, 1]; // ρ = (2, 2, 1)
+
+        let params = AdicParams {
+            p,
+            d,
+            rho: rho.clone(),
+            q: 2,
+            r_min: 0.0,
+            r_sum_min: 0.0,
+            ..Default::default()
+        };
+
+        let checker = AdmissibilityChecker::new(params);
+
+        // Message at φ(x) = (0, 0, 0)
+        let msg_features = AdicFeatures::new(vec![
+            AxisPhi::new(0, QpDigits::from_u64(0, p, 5)),
+            AxisPhi::new(1, QpDigits::from_u64(0, p, 5)),
+            AxisPhi::new(2, QpDigits::from_u64(0, p, 5)),
+        ]);
+        let message = AdicMessage::new(
+            vec![
+                MessageId::new(&[1]),
+                MessageId::new(&[2]),
+                MessageId::new(&[3]),
+            ],
+            msg_features,
+            AdicMeta::new(Utc::now()),
+            PublicKey::from_bytes([0; 32]),
+            vec![],
+        );
+
+        // Test 1: All parents within ball - should PASS C1
+        // vp(0 - 9) = 2 >= ρ_0=2, vp(0 - 9) = 2 >= ρ_1=2, vp(0 - 3) = 1 >= ρ_2=1
+        let good_parents = vec![
+            vec![
+                QpDigits::from_u64(9, p, 5), // vp(0-9)=2 >= 2 ✓
+                QpDigits::from_u64(9, p, 5), // vp(0-9)=2 >= 2 ✓
+                QpDigits::from_u64(3, p, 5), // vp(0-3)=1 >= 1 ✓
+            ],
+            vec![
+                QpDigits::from_u64(18, p, 5), // vp(0-18)=2 >= 2 ✓
+                QpDigits::from_u64(18, p, 5), // vp(0-18)=2 >= 2 ✓
+                QpDigits::from_u64(6, p, 5),  // vp(0-6)=1 >= 1 ✓
+            ],
+            vec![
+                QpDigits::from_u64(27, p, 5), // vp(0-27)=3 >= 2 ✓
+                QpDigits::from_u64(27, p, 5), // vp(0-27)=3 >= 2 ✓
+                QpDigits::from_u64(9, p, 5),  // vp(0-9)=2 >= 1 ✓
+            ],
+        ];
+
+        let c1_result = checker
+            .check_c1_all_parents(&message, &good_parents)
+            .unwrap();
+        assert!(
+            c1_result.0,
+            "All parents within ball should pass C1: {}",
+            c1_result.1
+        );
+
+        // Test 2: One parent outside ball on axis 0 - should FAIL C1
+        // Parent 1 has vp(0-1) = 0 < ρ_0=2
+        let bad_parents_one_outside = vec![
+            vec![
+                QpDigits::from_u64(9, p, 5), // vp(0-9)=2 >= 2 ✓
+                QpDigits::from_u64(9, p, 5), // vp(0-9)=2 >= 2 ✓
+                QpDigits::from_u64(3, p, 5), // vp(0-3)=1 >= 1 ✓
+            ],
+            vec![
+                QpDigits::from_u64(1, p, 5), // vp(0-1)=0 < 2 ✗ OUTSIDE BALL!
+                QpDigits::from_u64(9, p, 5), // vp(0-9)=2 >= 2 ✓
+                QpDigits::from_u64(3, p, 5), // vp(0-3)=1 >= 1 ✓
+            ],
+            vec![
+                QpDigits::from_u64(27, p, 5), // vp(0-27)=3 >= 2 ✓
+                QpDigits::from_u64(27, p, 5), // vp(0-27)=3 >= 2 ✓
+                QpDigits::from_u64(9, p, 5),  // vp(0-9)=2 >= 1 ✓
+            ],
+        ];
+
+        let c1_result = checker
+            .check_c1_all_parents(&message, &bad_parents_one_outside)
+            .unwrap();
+        assert!(!c1_result.0, "One parent outside ball should fail C1");
+        assert!(
+            c1_result.1.contains("parent 1") && c1_result.1.contains("axis 0"),
+            "Error should identify parent 1 on axis 0: {}",
+            c1_result.1
+        );
+
+        // Test 3: Verify the old score-based check would PASS this (demonstrating the bug)
+        // The score check only requires ONE close parent per axis, not ALL
+        let score = checker.compute_admissibility_score(&message, &bad_parents_one_outside);
+        // Score should still be >= d because we have other parents close on axis 0
+        // This demonstrates why the explicit C1 check is necessary
+        println!(
+            "Score for bad_parents: {} (threshold: {})",
+            score, checker.params.d
+        );
+        // The score might still pass because parent 0 and 2 are close on axis 0
+        // But C1 should fail because parent 1 is outside the ball
+    }
+
+    #[test]
+    fn test_admissibility_requires_c1_c2_c3() {
+        // Verify that is_admissible requires C1, C2, AND C3 to all pass
+
+        // Case 1: C1 passes, C2 passes, C3 fails -> not admissible
+        let result = AdmissibilityResult::new(3.0, true, true, true, false, "test".to_string());
+        assert!(!result.is_admissible());
+
+        // Case 2: C1 passes, C2 fails, C3 passes -> not admissible
+        let result = AdmissibilityResult::new(3.0, true, true, false, true, "test".to_string());
+        assert!(!result.is_admissible());
+
+        // Case 3: C1 fails, C2 passes, C3 passes -> not admissible
+        let result = AdmissibilityResult::new(3.0, true, false, true, true, "test".to_string());
+        assert!(!result.is_admissible());
+
+        // Case 4: All pass -> admissible
+        let result = AdmissibilityResult::new(3.0, true, true, true, true, "test".to_string());
+        assert!(result.is_admissible());
+
+        // Case 5: Score fails but C1/C2/C3 pass -> NOT admissible per Yellow Paper §10.1
+        // §10.1: "Require S(x;A) ≥ d and (C2)–(C3)" - score is required
+        let result = AdmissibilityResult::new(1.0, false, true, true, true, "test".to_string());
+        assert!(!result.is_admissible());
     }
 }

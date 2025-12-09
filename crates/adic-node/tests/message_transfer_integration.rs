@@ -30,6 +30,14 @@ async fn test_message_with_transfer_full_flow() {
     // Create a test node with in-memory storage
     let node = create_test_node().await;
 
+    // Fund node wallet so it can submit messages (deposits require balance)
+    let wallet_addr = node.wallet_address();
+    node.economics
+        .balances
+        .credit(wallet_addr, AdicAmount::from_adic(10.0))
+        .await
+        .unwrap();
+
     // Setup test accounts with initial balances
     let sender = AccountAddress::from_bytes([1u8; 32]);
     let recipient = AccountAddress::from_bytes([2u8; 32]);
@@ -202,6 +210,14 @@ async fn test_message_transfer_nonce_validation() {
 #[tokio::test]
 async fn test_message_without_transfer() {
     let node = create_test_node().await;
+
+    // Fund node wallet so it can submit messages (deposits require balance)
+    let wallet_addr = node.wallet_address();
+    node.economics
+        .balances
+        .credit(wallet_addr, AdicAmount::from_adic(10.0))
+        .await
+        .unwrap();
 
     // Submit a regular message without transfer
     let message_content = b"Just a regular data message";

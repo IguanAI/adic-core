@@ -1,6 +1,7 @@
+use std::sync::Arc;
+
 use adic_economics::{AccountAddress, AdicAmount};
 use adic_node::{AdicNode, NodeConfig};
-use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::time::Duration;
 

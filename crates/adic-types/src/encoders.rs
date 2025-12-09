@@ -1,7 +1,8 @@
-use crate::features::{AxisId, AxisPhi, QpDigits};
 use blake3::Hasher;
 use chrono::{DateTime, Utc};
 use num_bigint::BigUint;
+
+use crate::features::{AxisId, AxisPhi, QpDigits};
 
 pub trait FeatureEncoder {
     fn encode(&self, value: &[u8], p: u32, precision: usize) -> QpDigits;

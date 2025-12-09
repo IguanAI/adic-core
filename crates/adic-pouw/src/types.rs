@@ -35,30 +35,40 @@ pub enum TaskType {
 
 /// Types of computation that can be performed in PoUW tasks
 ///
-/// # Security Notice for ModelInference
+/// # ModelInference
 ///
-/// `ModelInference` is **EXPERIMENTAL** and gated behind the `ml-inference` feature flag.
-/// The current implementation uses a placeholder and is NOT suitable for production.
+/// `ModelInference` uses ONNX Runtime for real ML model inference.
+/// It requires the `ml-inference` feature flag:
 ///
-/// To use in development/testing:
 /// ```bash
 /// cargo build --features ml-inference
 /// ```
 ///
-/// For production, integrate a real ML runtime:
-/// - ONNX Runtime: https://onnxruntime.ai/
-/// - TensorFlow Lite: https://www.tensorflow.org/lite
-/// - Candle (Rust-native): https://github.com/huggingface/candle
+/// ## Input Format
+///
+/// ML tasks expect input data in this binary format:
+/// - First 4 bytes: model size (u32 little-endian)
+/// - Next model_size bytes: ONNX model binary
+/// - Next 4 bytes: number of shape dimensions (u32 little-endian)
+/// - Next dims*4 bytes: shape dimensions (each u32 little-endian)
+/// - Remaining bytes: input tensor data (f32 little-endian)
+///
+/// ## Resource Limits
+///
+/// Inference respects task ResourceRequirements:
+/// - max_cpu_ms: Maximum inference time
+/// - max_memory_mb: Maximum input/output tensor size
+/// - max_storage_mb: Maximum model size
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ComputationType {
     /// Hash-based computation and verification (production-ready)
     HashVerification,
     /// General data transformation and processing (production-ready)
     DataProcessing,
-    /// Machine learning model inference (EXPERIMENTAL - requires ml-inference feature)
+    /// Machine learning model inference using ONNX Runtime
     ///
-    /// ⚠️ WARNING: Not available in production builds without ml-inference feature.
-    /// Current implementation is a placeholder that returns fake results.
+    /// Requires `ml-inference` feature flag. Uses single-threaded execution
+    /// for deterministic results across different hardware.
     ModelInference,
     /// Custom computation defined by string identifier
     Custom(String),
@@ -176,8 +186,9 @@ impl adic_app_common::LifecycleState for TaskStatus {
 
 #[cfg(test)]
 mod task_lifecycle_tests {
-    use super::*;
     use adic_app_common::LifecycleState;
+
+    use super::*;
 
     #[test]
     fn test_task_terminal_states() {

@@ -107,10 +107,11 @@ pub fn compute_vrf_score(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::VRFOpen;
     use adic_types::{AdicFeatures, AdicMessage, AdicMeta, MessageId, PublicKey};
     use chrono::Utc;
+
+    use super::*;
+    use crate::VRFOpen;
 
     #[test]
     fn test_canonical_randomness_deterministic() {

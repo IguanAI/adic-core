@@ -1,11 +1,11 @@
-use crate::{AppError, AppMessage, EscrowManager, LockId, Result, StateEvent};
+use std::{marker::PhantomData, sync::Arc};
+
 use adic_finality::{FinalityArtifact, FinalityEngine, FinalityGate};
-use std::marker::PhantomData;
-use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
 pub use crate::message_trait::LifecycleState;
+use crate::{AppError, AppMessage, EscrowManager, LockId, Result, StateEvent};
 
 /// State transition result
 #[derive(Debug, Clone)]

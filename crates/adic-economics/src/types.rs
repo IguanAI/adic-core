@@ -1,7 +1,9 @@
-use crate::address_encoding;
+use std::fmt;
+
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::fmt;
+
+use crate::address_encoding;
 
 pub const ADIC_DECIMALS: u32 = 9;
 pub const ADIC_BASE_UNIT: u64 = 1_000_000_000; // 10^9

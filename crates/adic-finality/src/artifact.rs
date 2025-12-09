@@ -1,6 +1,7 @@
+use std::collections::HashMap;
+
 use adic_types::{MessageId, PublicKey, Signature};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// Type of finality gate used
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

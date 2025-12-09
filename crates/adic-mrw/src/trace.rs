@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use adic_types::MessageId;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+
+use crate::walker::WalkResults;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SelectionStep {
@@ -45,6 +48,39 @@ impl MrwTrace {
             widen_count: 0,
             final_horizon: 0,
         }
+    }
+
+    /// Create trace from random walk results
+    /// Records walk statistics including steps, restarts, and sample distribution
+    pub fn from_walk_results(results: &WalkResults) -> Self {
+        let mut trace = Self::new();
+
+        // Record overall walk statistics
+        let mut details = HashMap::new();
+        details.insert("total_steps".to_string(), results.total_steps.to_string());
+        details.insert(
+            "total_restarts".to_string(),
+            results.total_restarts.to_string(),
+        );
+        details.insert(
+            "unique_samples".to_string(),
+            results.samples.len().to_string(),
+        );
+
+        trace.steps.push(SelectionStep {
+            step_type: StepType::Sampling,
+            timestamp: chrono::Utc::now().timestamp_millis(),
+            details,
+        });
+
+        trace.total_candidates_considered = results.samples.len();
+
+        // Record per-axis sample counts
+        for (axis, axis_samples) in &results.axis_samples {
+            trace.record_axis_candidates(*axis, axis_samples.len());
+        }
+
+        trace
     }
 
     pub fn record_axis_candidates(&mut self, axis: u32, count: usize) {
@@ -139,8 +175,8 @@ impl MrwTrace {
             return None;
         }
 
-        let first = self.steps.first().unwrap();
-        let last = self.steps.last().unwrap();
+        let first = self.steps.first()?;
+        let last = self.steps.last()?;
         Some(last.timestamp - first.timestamp)
     }
 

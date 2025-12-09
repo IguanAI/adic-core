@@ -1,15 +1,16 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, RwLock, Semaphore};
-use tracing::{info, warn};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use adic_finality::FinalityEngine;
 use adic_storage::StorageEngine;
 use adic_types::{AdicError, AdicMessage, MessageId, Result};
 use libp2p::PeerId;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{mpsc, RwLock, Semaphore};
+use tracing::{info, warn};
 
 #[derive(Debug, Clone)]
 pub struct StateSyncConfig {
@@ -231,7 +232,11 @@ impl StateSync {
 
         for batch in message_ids.chunks(self.config.batch_size) {
             let batch = batch.to_vec();
-            let permit = permits.clone().acquire_owned().await.unwrap();
+            let permit = permits
+                .clone()
+                .acquire_owned()
+                .await
+                .expect("download semaphore should not be closed");
             let storage_clone = storage.clone();
 
             handles.push(tokio::spawn(async move {
@@ -514,11 +519,11 @@ impl StateSync {
     pub async fn estimate_sync_time(&self) -> Option<Duration> {
         let state = self.state.read().await;
 
-        if !state.is_syncing || state.sync_start_time.is_none() {
+        if !state.is_syncing {
             return None;
         }
 
-        let elapsed = state.sync_start_time.unwrap().elapsed();
+        let elapsed = state.sync_start_time.map(|t| t.elapsed())?;
         let progress = state.progress();
 
         if progress > 0.0 {

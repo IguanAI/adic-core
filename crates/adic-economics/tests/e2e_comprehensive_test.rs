@@ -1,5 +1,6 @@
-use adic_economics::{storage::MemoryStorage, AccountAddress, AdicAmount, EconomicsEngine};
 use std::sync::Arc;
+
+use adic_economics::{storage::MemoryStorage, AccountAddress, AdicAmount, EconomicsEngine};
 use tokio::time::Duration;
 
 /// Comprehensive end-to-end test covering the complete lifecycle of the tokenomics system
