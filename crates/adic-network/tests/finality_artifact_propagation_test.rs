@@ -1,247 +1,13 @@
 use std::{env, sync::Arc, time::Duration};
 
-use adic_consensus::ConsensusEngine;
-use adic_crypto::Keypair as AdicKeypair;
-use adic_finality::{FinalityConfig, FinalityEngine, FinalityGate};
-use adic_network::{NetworkConfig, NetworkEngine, TransportConfig};
-use adic_storage::{StorageConfig, StorageEngine};
-use adic_types::{
-    AdicFeatures, AdicMessage, AdicMeta, AdicParams, AxisPhi, MessageId, QpDigits, DEFAULT_P,
-    DEFAULT_PRECISION,
-};
-use chrono::Utc;
-use libp2p::identity::Keypair;
 use tokio::{
-    sync::RwLock,
-    time::{sleep, timeout},
+    time::{sleep, timeout}
 };
 use tracing::{debug, info, warn};
-
+mod test_node;
+use test_node::TestNode;
 /// A test node with all required components
-struct TestNode {
-    id: String,
-    keypair: AdicKeypair,
-    storage: Arc<StorageEngine>,
-    consensus: Arc<ConsensusEngine>,
-    finality: Arc<FinalityEngine>,
-    network: Arc<RwLock<NetworkEngine>>,
-    _tcp_port: u16,
-}
 
-impl TestNode {
-    async fn new(node_id: u8, tcp_port: u16) -> Self {
-        info!(
-            "Creating test node {} on TCP:{} (QUIC dynamic)",
-            node_id, tcp_port
-        );
-
-        // Generate keys
-        let adic_keypair = AdicKeypair::generate();
-        let libp2p_keypair = Keypair::generate_ed25519();
-
-        // Create storage - use in-memory to avoid RocksDB file locks
-        let storage = Arc::new(
-            StorageEngine::new(StorageConfig {
-                backend_type: adic_storage::store::BackendType::Memory,
-                ..Default::default()
-            })
-            .unwrap(),
-        );
-
-        // Create consensus with permissive params for testing
-        let params = AdicParams {
-            k: 1,           // minimal core size
-            depth_star: 0,  // allow shallow depth
-            q: 1,           // minimal diversity
-            r_sum_min: 0.0, // no reputation sum threshold
-            ..Default::default()
-        };
-        let consensus = Arc::new(ConsensusEngine::new_standalone(
-            params.clone(),
-            storage.clone(),
-        ));
-
-        // Create finality engine
-        let finality = Arc::new(
-            FinalityEngine::new(
-                FinalityConfig::from(&params),
-                consensus.clone(),
-                storage.clone(),
-            )
-            .await,
-        );
-
-        // Create network config
-        let config = NetworkConfig {
-            listen_addresses: vec![format!("/ip4/127.0.0.1/tcp/{}", tcp_port).parse().unwrap()],
-            bootstrap_peers: vec![],
-            max_peers: 10,
-            enable_metrics: false,
-            transport: TransportConfig {
-                quic_listen_addr: "127.0.0.1:0".parse().unwrap(),
-                libp2p_listen_addrs: vec![format!("/ip4/127.0.0.1/tcp/{}", tcp_port)
-                    .parse()
-                    .unwrap()],
-                use_production_tls: false,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-
-        // Create network engine
-        let network = NetworkEngine::new(
-            config,
-            libp2p_keypair,
-            storage.clone(),
-            consensus.clone(),
-            finality.clone(),
-        )
-        .await
-        .unwrap();
-
-        Self {
-            id: format!("node-{}", node_id),
-            keypair: adic_keypair,
-            storage,
-            consensus,
-            finality,
-            network: Arc::new(RwLock::new(network)),
-            _tcp_port: tcp_port,
-        }
-    }
-
-    async fn actual_quic_port(&self) -> u16 {
-        let net = self.network.read().await;
-        net.local_quic_port().await.unwrap_or(0)
-    }
-
-    async fn start(&self) -> Result<(), Box<dyn std::error::Error>> {
-        info!("{}: Starting network", self.id);
-        self.network.read().await.start().await?;
-        Ok(())
-    }
-
-    async fn connect_to(&self, other_quic_port: u16) -> Result<(), Box<dyn std::error::Error>> {
-        let addr = format!("127.0.0.1:{}", other_quic_port).parse().unwrap();
-        info!("{}: Connecting to QUIC port {}", self.id, other_quic_port);
-        self.network.read().await.connect_peer(addr).await?;
-        Ok(())
-    }
-
-    async fn submit_message(
-        &self,
-        content: Vec<u8>,
-    ) -> Result<MessageId, Box<dyn std::error::Error>> {
-        // Create message with proper features
-        let features = AdicFeatures::new(vec![
-            AxisPhi::new(
-                0,
-                QpDigits::from_u64(Utc::now().timestamp() as u64, DEFAULT_P, DEFAULT_PRECISION),
-            ),
-            AxisPhi::new(1, QpDigits::from_u64(0, DEFAULT_P, DEFAULT_PRECISION)),
-            AxisPhi::new(2, QpDigits::from_u64(0, DEFAULT_P, DEFAULT_PRECISION)),
-        ]);
-
-        // Get tips and select parents
-        let tips = self.storage.get_tips().await?;
-        let parents = if tips.is_empty() {
-            vec![] // Genesis message
-        } else {
-            tips.into_iter().take(4).collect()
-        };
-
-        // Create and sign message
-        let mut message = AdicMessage::new(
-            parents.clone(),
-            features,
-            AdicMeta::new(Utc::now()),
-            *self.keypair.public_key(),
-            content,
-        );
-        message.signature = self.keypair.sign(&message.to_bytes());
-
-        // Fund account for deposit (test mode)
-        let deposit_amount = adic_consensus::AdicAmount::from_adic(0.2); // 0.2 ADIC for testing
-        let account_address =
-            adic_consensus::AccountAddress::from_public_key(self.keypair.public_key());
-        let _ = self
-            .consensus
-            .balance_manager()
-            .credit(account_address, deposit_amount)
-            .await;
-
-        // Escrow deposit
-        self.consensus
-            .deposits
-            .escrow(message.id, *self.keypair.public_key())
-            .await?;
-
-        // Set reputation for this proposer
-        self.consensus
-            .reputation
-            .set_reputation(self.keypair.public_key(), 1.0)
-            .await;
-
-        // Broadcast to network
-        self.network
-            .read()
-            .await
-            .broadcast_message(message.clone())
-            .await?;
-
-        info!(
-            "{}: Submitted message {}",
-            self.id,
-            hex::encode(&message.id.as_bytes()[..8])
-        );
-
-        Ok(message.id)
-    }
-
-    async fn check_finality(&self) -> Result<Vec<MessageId>, Box<dyn std::error::Error>> {
-        let finalized = self.finality.check_finality().await?;
-        if !finalized.is_empty() {
-            info!("{}: Finalized {} messages", self.id, finalized.len());
-        }
-        Ok(finalized)
-    }
-
-    async fn has_finality_artifact(&self, msg_id: &MessageId) -> bool {
-        // Check both in-memory and storage
-        if self.finality.get_artifact(msg_id).await.is_some() {
-            return true;
-        }
-
-        // Check storage
-        if let Ok(Some(artifact_bytes)) = self.storage.get_finality_artifact(msg_id).await {
-            if !artifact_bytes.is_empty() {
-                return true;
-            }
-        }
-
-        false
-    }
-
-    async fn get_finality_artifact_gate(&self, msg_id: &MessageId) -> Option<FinalityGate> {
-        self.finality.get_artifact(msg_id).await.map(|a| a.gate)
-    }
-
-    async fn shutdown(&self) -> Result<(), Box<dyn std::error::Error>> {
-        info!("{}: Shutting down", self.id);
-        self.network.read().await.shutdown().await?;
-        Ok(())
-    }
-}
-
-/// Get test port range from environment
-fn get_test_ports() -> (u16, u16) {
-    let base = env::var("ADIC_TEST_PORT_MIN")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(7000);
-
-    (base, base + 1)
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_finality_artifact_broadcast() {
@@ -253,11 +19,11 @@ async fn test_finality_artifact_broadcast() {
     info!("🧪 Starting finality artifact broadcast test");
 
     // Get ports
-    let (tcp0, tcp1) = get_test_ports();
+    let [[tcp0, quic0], [tcp1, quic1]] = test_node::get_test_ports::<2>();
 
     // Create two nodes
-    let node0 = Arc::new(TestNode::new(0, tcp0).await);
-    let node1 = Arc::new(TestNode::new(1, tcp1).await);
+    let node0 = Arc::new(TestNode::new(0, tcp0, quic0).await);
+    let node1 = Arc::new(TestNode::new(1, tcp1, quic1).await);
 
     // Start both nodes
     node0.start().await.expect("Failed to start node 0");
@@ -427,12 +193,12 @@ async fn test_finality_artifact_relay() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(7100);
 
-    let (tcp0, tcp1, tcp2) = (base, base + 1, base + 2);
+        let [[tcp0, quic0], [tcp1, quic1], [tcp2, quic2]] = test_node::get_test_ports::<3>();
 
     // Create three nodes
-    let node0 = Arc::new(TestNode::new(0, tcp0).await);
-    let node1 = Arc::new(TestNode::new(1, tcp1).await);
-    let node2 = Arc::new(TestNode::new(2, tcp2).await);
+    let node0 = Arc::new(TestNode::new(0, tcp0, quic0).await);
+    let node1 = Arc::new(TestNode::new(1, tcp1, quic1).await);
+    let node2 = Arc::new(TestNode::new(2, tcp2, quic2).await);
 
     // Start all nodes
     node0.start().await.expect("Failed to start node 0");
@@ -564,11 +330,10 @@ async fn test_finality_artifact_validity() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(7200);
 
-    let (tcp0, tcp1) = (base, base + 1);
-
+    let [[tcp0, quic0], [tcp1, quic1]] = test_node::get_test_ports::<2>();
     // Create two nodes
-    let node0 = Arc::new(TestNode::new(0, tcp0).await);
-    let node1 = Arc::new(TestNode::new(1, tcp1).await);
+    let node0 = Arc::new(TestNode::new(0, tcp0, quic0).await);
+    let node1 = Arc::new(TestNode::new(1, tcp1, quic1).await);
 
     // Start both nodes
     node0.start().await.expect("Failed to start node 0");

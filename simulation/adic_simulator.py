@@ -133,7 +133,8 @@ class AdicSimulator:
                 self.dag.add_edge(parent_id, message.id)
         
         # Update tips
-        self.tips.discard(*message.parents)
+        if len(message.parents) > 0:
+            self.tips.discard(*message.parents)
         self.tips.add(message.id)
         
         # Calculate depth
