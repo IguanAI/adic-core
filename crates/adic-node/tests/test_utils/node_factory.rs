@@ -1,7 +1,10 @@
 //! Alternative factory for creating test network with genesis.json and wallet.json files
 
 use std::{
-    env, fs, path::PathBuf, sync::{Arc, OnceLock, atomic::{AtomicU16, Ordering}}, time::Duration
+    fs,
+    path::PathBuf,
+    sync::Arc,
+    time::Duration
 };
 
 use anyhow::Result;
@@ -9,12 +12,9 @@ use tempfile::TempDir;
 use adic_node::{
     AdicNode,
     NodeConfig,
-    genesis::{GenesisConfig, GenesisManifest, account_address_from_hex, derive_address_from_node_id}, wallet::NodeWallet
+    genesis::{GenesisConfig, GenesisManifest}, wallet::NodeWallet
 };
-use adic_economics::{AccountAddress, AdicAmount};
 use tokio::{spawn, sync::Mutex, time::sleep};
-use serde_json::json;
-use sha2::{Digest, Sha256};
 use adic_types::{MessageId, ValueTransfer};
 use std::fmt::Write;
 use crate::test_utils::port_registry::{get_next_ports, get_ports_by_id};
