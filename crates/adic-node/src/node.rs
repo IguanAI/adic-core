@@ -73,7 +73,7 @@ pub struct AdicNode {
 
     index: Arc<MessageIndex>,
     tip_manager: Arc<TipManager>,
-    running: Arc<RwLock<bool>>,
+    pub running: Arc<RwLock<bool>>,
     /// Feature encoders for all 4 axes per ADIC-DAG paper Appendix A
     encoders: Arc<EncoderSet>,
     /// Current epoch for VRF commit-reveal protocol
@@ -1501,7 +1501,7 @@ impl AdicNode {
         Ok(())
     }
 
-    pub async fn run(&self) -> Result<()> {
+    pub async fn run_setup(&self) -> Result<()> {
         // Validate production readiness before starting
         self.validate_production_readiness()?;
 
@@ -1566,71 +1566,78 @@ impl AdicNode {
 
         // Start finality checker
         self.finality.start_checker().await;
+        Ok(())
+    }
 
-        // Main loop
-        while *self.running.read().await {
-            // Process incoming messages from network (if any)
-            self.process_incoming_messages().await?;
+    pub async fn run_step(&self) -> Result<()> {
+        // Process incoming messages from network (if any)
+        self.process_incoming_messages().await?;
 
-            // Check for finalized messages
-            self.check_finality().await?;
+        // Check for finalized messages
+        self.check_finality().await?;
 
-            // Check for epoch transitions (VRF finalization)
-            self.check_epoch_transition().await?;
+        // Check for epoch transitions (VRF finalization)
+        self.check_epoch_transition().await?;
 
-            // Update tips
-            self.update_tips().await?;
+        // Update tips
+        self.update_tips().await?;
 
-            // Apply reputation decay periodically
-            if self.should_apply_reputation_decay() {
-                self.consensus.reputation.apply_decay().await;
-            }
+        // Apply reputation decay periodically
+        if self.should_apply_reputation_decay() {
+            self.consensus.reputation.apply_decay().await;
+        }
 
-            // Cleanup old conflicts
-            if self.should_cleanup_conflicts() {
-                self.consensus
-                    .energy_tracker()
-                    .cleanup_resolved(86400)
-                    .await; // 1 day old conflicts
-            }
+        // Cleanup old conflicts
+        if self.should_cleanup_conflicts() {
+            self.consensus
+                .energy_tracker()
+                .cleanup_resolved(86400)
+                .await; // 1 day old conflicts
+        }
 
-            // Emit energy metrics periodically
-            if self.should_emit_energy_metrics() {
-                self.emit_energy_event().await;
-            }
+        // Emit energy metrics periodically
+        if self.should_emit_energy_metrics() {
+            self.emit_energy_event().await;
+        }
 
-            // Emit admissibility metrics periodically
-            if self.should_emit_admissibility_metrics() {
-                self.emit_admissibility_event().await;
-            }
+        // Emit admissibility metrics periodically
+        if self.should_emit_admissibility_metrics() {
+            self.emit_admissibility_event().await;
+        }
 
-            // Update DAG state metrics (tips and messages count)
-            self.update_dag_metrics().await;
+        // Update DAG state metrics (tips and messages count)
+        self.update_dag_metrics().await;
 
-            // Sync peer metadata to registry for quorum selection
-            if let Err(e) = self.sync_peer_metadata_to_registry().await {
-                warn!("Failed to sync peer metadata to registry: {}", e);
-            }
+        // Sync peer metadata to registry for quorum selection
+        if let Err(e) = self.sync_peer_metadata_to_registry().await {
+            warn!("Failed to sync peer metadata to registry: {}", e);
+        }
 
-            // Periodically cleanup stale peers (every 60 seconds)
-            if self.should_cleanup_stale_peers() {
-                if let Some(ref network) = self.network {
-                    let net = network.read().await;
-                    let stale_age = std::time::Duration::from_secs(600); // 10 minutes
-                    let removed = net.peer_manager().remove_stale_peers(stale_age).await;
-                    if removed > 0 {
-                        info!("🧹 Cleaned up {} stale peers", removed);
-                    }
+        // Periodically cleanup stale peers (every 60 seconds)
+        if self.should_cleanup_stale_peers() {
+            if let Some(ref network) = self.network {
+                let net = network.read().await;
+                let stale_age = std::time::Duration::from_secs(600); // 10 minutes
+                let removed = net.peer_manager().remove_stale_peers(stale_age).await;
+                if removed > 0 {
+                    info!("🧹 Cleaned up {} stale peers", removed);
                 }
             }
+        }
+        Ok(())
+    }
 
+    pub async fn run(&self) -> Result<()> {
+        let _ = self.run_setup().await;
+        // Main loop
+        while *self.running.read().await {
+            let _ = self.run_step().await;
             tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
             // - Check for new messages
             // - Run consensus
             // - Update finality
             // - Create snapshots
         }
-
         info!("Node stopped");
         Ok(())
     }
@@ -1930,8 +1937,6 @@ impl AdicNode {
                 validation_result.errors
             ));
         }
-        // Store message
-        self.storage.store_message(&message).await?;
 
         // 6. Register pending transfer and track conflict if detected
         // Per Yellow Paper Section 4.2: track conflicts for energy descent resolution
@@ -2007,15 +2012,6 @@ impl AdicNode {
             ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
         }
 
-        self.finality
-            .add_message(
-                message.id,
-                parents.clone(), // Use selected parents, not all tips
-                1.0,             // Initial reputation
-                ball_ids,
-            )
-            .await?;
-
         // Broadcast to network if enabled
         if let Some(ref network) = self.network {
             network
@@ -2024,6 +2020,17 @@ impl AdicNode {
                 .broadcast_message(message.clone())
                 .await?;
             debug!("Message broadcast to network");
+        } else {
+            // Store and add finality for message if not using network
+            self.storage.store_message(&message).await?;
+            self.finality
+                .add_message(
+                    message.id,
+                    parents.clone(), // Use selected parents, not all tips
+                    1.0,             // Initial reputation
+                    ball_ids,
+                )
+                .await?;
         }
 
         info!("Message submitted: {}", hex::encode(message.id.as_bytes()));

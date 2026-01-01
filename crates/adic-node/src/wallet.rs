@@ -139,7 +139,7 @@ impl NodeWallet {
     }
 
     /// Create a new wallet and save it (v4 with secure encryption)
-    fn create_and_save(data_dir: &Path, node_id: &str, password: &str) -> Result<Self> {
+    pub fn create_and_save(data_dir: &Path, node_id: &str, password: &str) -> Result<Self> {
         // Initialize sodiumoxide
         sodiumoxide::init().map_err(|_| anyhow::anyhow!("Failed to initialize sodiumoxide"))?;
 

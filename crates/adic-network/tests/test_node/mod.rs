@@ -1,4 +1,4 @@
-use std::{env, sync::Arc};
+use std::{sync::Arc};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::OnceLock;
 use adic_consensus::ConsensusEngine;
@@ -15,7 +15,7 @@ use libp2p::identity::Keypair;
 use tokio::{
     sync::RwLock
 };
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 /// A test node with all required components
 pub struct TestNode {

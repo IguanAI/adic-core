@@ -1,0 +1,219 @@
+//! Alternative factory for creating test network with genesis.json and wallet.json files
+
+use std::{
+    env, fs, path::PathBuf, sync::{Arc, OnceLock, atomic::{AtomicU16, Ordering}}, time::Duration
+};
+
+use anyhow::Result;
+use tempfile::TempDir;
+use adic_node::{
+    AdicNode,
+    NodeConfig,
+    genesis::{GenesisConfig, GenesisManifest, account_address_from_hex, derive_address_from_node_id}, wallet::NodeWallet
+};
+use adic_economics::{AccountAddress, AdicAmount};
+use tokio::{spawn, sync::Mutex, time::sleep};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use adic_types::{MessageId, ValueTransfer};
+use std::fmt::Write;
+use crate::test_utils::port_registry::{get_next_ports, get_ports_by_id};
+
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2); 
+    for &b in bytes {
+        write!(&mut s, "{:02x}", b).expect("Unable to write");
+    }
+    s
+}
+
+pub fn create_config() -> NodeConfig {
+    let (node_index, p2p_port, quic_port) = get_next_ports();
+    let temp_dir = TempDir::new()
+        .map_err(|e| anyhow::anyhow!("Failed to create temp directory for node {}: {}", node_index, e)).unwrap().keep();
+    
+    let mut config = NodeConfig::default();
+    config.node.name = format!("test-node-{}", node_index);
+    config.node.data_dir = temp_dir;
+    config.node.validator = true;
+    config.node.bootstrap = Some(false);
+    config.storage.backend = "memory".to_string();
+    config.network.p2p_port = p2p_port;
+    config.network.quic_port = quic_port;
+    config.network.enabled = true;
+    config.network.use_production_tls = false;
+    config.network.max_peers = 50;
+    config.network.bootstrap_peers = vec![format!("127.0.0.1:{}", get_ports_by_id(0).unwrap().0)];
+    config
+}
+
+pub fn bootstrap_config() -> NodeConfig {
+    let mut bootstrap_config = create_config();
+    
+    let wallet = NodeWallet::create_and_save(
+        bootstrap_config.node.data_dir.as_path(),
+        bootstrap_config.node.name.as_str(),
+        "testnet-insecure-password"
+    ).unwrap();
+
+    let hex = encode_hex(wallet.address().as_bytes());
+    let mut custom_config = GenesisConfig {
+        chain_id: "my-custom-network".to_string(), // Not "adic-dag-v1"
+        ..Default::default()
+    };
+    custom_config.allocations[4].0 = hex;
+    bootstrap_config.genesis = Some(custom_config);
+    bootstrap_config.node.bootstrap = Some(true);
+    bootstrap_config.network.bootstrap_peers = Vec::new(); // No bootstrap peers for the primary bootstrap
+    bootstrap_config
+}
+
+pub fn create_genesis_json(config: GenesisConfig) -> PathBuf {
+    let shared_temp_dir = TempDir::new()
+        .map_err(|e| anyhow::anyhow!("Failed to create shared temp directory: {}", e)).unwrap().keep();
+    let genesis_path = shared_temp_dir.join("genesis.json");
+    let manifest = GenesisManifest {
+        config: config.clone(),
+        hash: config.calculate_hash(),
+        version: "1.0.0".to_string(),
+    };
+    let genesis_json = serde_json::to_string_pretty(&manifest).unwrap();
+    std::fs::write(&genesis_path, &genesis_json).unwrap();
+    shared_temp_dir
+}
+
+pub async fn transaction(from: &Arc<Mutex<AdicNode>>, to: &Arc<Mutex<AdicNode>>, amount: u64) -> MessageId {
+    let from_node = from.lock().await;
+    let to_node = to.lock().await;
+
+    let sender = from_node.wallet_address();
+    let recipient = to_node.wallet_address();
+
+    let sender_balance = from_node.economics.balances.get_balance(sender).await.unwrap();
+    let recipient_balance = from_node.economics.balances.get_balance(recipient).await.unwrap();
+
+    println!("Sender:");
+    println!("{}", sender_balance.to_string());
+        println!("Receiver:");
+    println!("{}", recipient_balance.to_string());
+
+    let sender_nonce = from_node.economics.balances.get_nonce(sender).await.unwrap();
+
+    let transfer_amount = amount * 1_000_000_000;
+    let transfer = ValueTransfer::new(
+        sender.as_bytes().to_vec(),
+        recipient.as_bytes().to_vec(),
+        transfer_amount,
+        sender_nonce + 1,
+    );
+    assert!(transfer.is_valid());
+    let message_content = b"Payment for services rendered";
+    let message_id = from_node
+        .submit_message_with_transfer(message_content.to_vec(), Some(transfer))
+        .await
+        .unwrap();
+    message_id
+}
+
+pub async fn connect(from: &Arc<Mutex<AdicNode>>, to: &Arc<Mutex<AdicNode>>) {
+    let current_node = from.lock().await;
+    let target_node = to.lock().await;
+
+    let node_id = current_node.config.node.name.clone();
+    let target_id = target_node.config.node.name.clone();
+
+    let target_quic_port = if let Some(network) = &target_node.network {
+        network.read().await.local_quic_port().await.unwrap_or(target_node.config.network.quic_port)
+    } else {
+        target_node.config.network.quic_port
+    };
+    
+    let target_addr = format!("127.0.0.1:{}", target_quic_port).parse()
+        .map_err(|e| anyhow::anyhow!("Invalid address format for node {}: {}", target_id, e)).unwrap();
+    
+    println!("Connecting node {} to node {} at {}", node_id, target_id, target_addr);
+    
+    if let Some(network) = &current_node.network {
+        if let Err(e) = network.read().await.connect_peer(target_addr).await {
+            println!("Warning: Failed to connect node {} to node {}: {}", node_id, target_id, e);
+        } else {
+            println!("Successfully connected node {} to node {}", node_id, target_id);
+        }
+    }
+            
+}
+
+pub async fn run_node(node: &Arc<Mutex<AdicNode>>) {
+    let guard = node.lock().await;
+    let _ = guard.run_setup().await;
+    let cloned = Arc::clone(&node);
+    let _handle = spawn(async move {
+        let mut running = true;
+        while running {
+            let guard = cloned.lock().await;
+            let _ = guard.run_step().await;
+            running = *guard.running.read().await;
+        }
+    });
+}
+
+pub async fn create_test_network(count: usize) -> Result<Vec<Arc<Mutex<AdicNode>>>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let mut nodes = Vec::with_capacity(count);
+
+    let boot_config = bootstrap_config();
+    let shared_temp_dir = create_genesis_json(boot_config.clone().genesis.unwrap());
+    fs::copy(&shared_temp_dir.join("genesis.json"), &boot_config.node.data_dir.join("genesis.json")).unwrap();
+
+    let bootstrap_node = Arc::new(Mutex::new(
+        AdicNode::new(boot_config)
+        .await
+        .map_err(|e| anyhow::anyhow!("Failed to create bootstrap node: {}", e))?
+    ));
+    nodes.push(bootstrap_node);
+
+    for i in 1..count {
+        let config = create_config();
+        fs::copy(&shared_temp_dir.join("genesis.json"), &config.node.data_dir.join("genesis.json"))?;     
+        let node = Arc::new(Mutex::new(
+            AdicNode::new(config)
+            .await
+            .map_err(|e| anyhow::anyhow!("Failed to create regular node {}: {}", i, e))?
+        ));
+        nodes.push(node);
+    }
+    
+    println!("Starting network engines...");
+    for node in nodes.as_slice() {
+        run_node(&node).await;
+    }
+    println!("Establishing connections...");
+    if count > 1 {
+        for i in 0..count {
+            let next_node = (i + 1) % count;
+            connect(&nodes[i], &nodes[next_node]).await;
+        }
+    }
+    println!("Successfully created and started test network with {} nodes (1 bootstrap + {} regular)", count, count - 1);
+    Ok(nodes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test(flavor = "multi_thread", worker_threads = 12)]
+    async fn test_create_nodes() {
+        let _ = tracing_subscriber::fmt().with_env_filter("adic_network=debug,test_create_nodes=info")
+        .try_init();
+        let nodes = create_test_network(8).await.unwrap();
+        let _ = transaction(&nodes[0], &nodes[1], 10).await;
+        sleep(Duration::from_secs(2)).await;
+        for node in nodes {
+            let guard = node.lock().await;
+            let message_count = guard.get_stats().await.unwrap().message_count;
+            println!("{} has {} messages", guard.config.node.name, message_count)
+        }
+    }
+}
