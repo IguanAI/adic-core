@@ -1631,12 +1631,13 @@ impl AdicNode {
         let _ = self.run_setup().await;
         // Main loop
         while *self.running.read().await {
-            let _ = self.run_step().await;
-            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
             // - Check for new messages
             // - Run consensus
             // - Update finality
             // - Create snapshots
+            let _ = self.run_step().await;
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+
         }
         info!("Node stopped");
         Ok(())
