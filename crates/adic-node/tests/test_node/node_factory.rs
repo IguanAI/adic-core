@@ -71,34 +71,6 @@ impl TestNode {
         node.economics.balances.get_balance(address).await.unwrap();
     }
 
-    async fn create_genesis(node: &AdicNode) -> MessageId {
-        // Create genesis message with all-zero features as per spec
-        let genesis_features = AdicFeatures::new(vec![
-            AxisPhi::new(0, QpDigits::from_u64(0, 3, 10)),
-            AxisPhi::new(1, QpDigits::from_u64(0, 3, 10)),
-            AxisPhi::new(2, QpDigits::from_u64(0, 3, 10)),
-        ]);
-
-        let keypair = Keypair::generate();
-        let mut genesis = AdicMessage::new(
-            vec![], // No parents for genesis
-            genesis_features,
-            AdicMeta::new(Utc::now()),
-            *keypair.public_key(),
-            b"Genesis".to_vec(),
-        );
-
-        // Sign the message
-        let signature = keypair.sign(&genesis.to_bytes());
-        genesis.signature = signature;
-
-        // Store directly in the node's storage
-        node.storage.store_message(&genesis).await.unwrap();
-
-        genesis.id
-    }
-
-
     pub async fn connect(&self, to: &TestNode) {
         let current_node = self.lock().await;
         let target_node = to.lock().await;
