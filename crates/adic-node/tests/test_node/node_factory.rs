@@ -10,13 +10,16 @@ use std::{
 
 use tempfile::TempDir;
 use adic_node::{
-    AdicNode,
-    NodeConfig,
-    genesis::{GenesisConfig, GenesisManifest}, wallet::NodeWallet
+    AdicNode, NodeConfig, api::{AxisValue, SubmitFeatures}, genesis::{GenesisConfig, GenesisManifest}, wallet::NodeWallet
 };
+use adic_crypto::Keypair;
 use tokio::{ spawn, sync::Mutex, task::JoinSet, time::{Instant, sleep}};
-use adic_types::{ValueTransfer};
+use adic_types::{
+    ValueTransfer,
+    *,
+};
 use std::fmt::Write;
+use chrono::Utc;
 use crate::test_node::port_registry::{get_next_ports, get_ports_by_id};
 
 pub struct TestNode(Arc<Mutex<AdicNode>>);
@@ -65,6 +68,49 @@ impl TestNode {
             .unwrap();
     }
 
+    async fn create_diverse_parents(&self, genesis_id: MessageId) {
+        let node = self.lock().await;
+        // Create messages with diverse features to satisfy diversity requirements
+        // We need at least d+1 parents with diverse p-adic balls
+        // Use powers of 3 to ensure maximum diversity in base 3
+        let diverse_values = [
+            (1, 2, 4),       // Different low values
+            (3, 5, 7),       // Prime numbers
+            (9, 10, 11),     // Powers and neighbors
+            (27, 28, 29),    // 3^3 and neighbors
+            (81, 82, 83),    // 3^4 and neighbors
+            (100, 101, 102), // Different century
+        ];
+
+        for (i, (v0, v1, v2)) in diverse_values.iter().enumerate() {
+            let features = Some(SubmitFeatures{
+                axes: vec![
+                    AxisValue{ axis: 0, value: *v0},
+                    AxisValue{ axis: 1, value: *v1},
+                    AxisValue{ axis: 2, value: *v2}
+                ]
+            });
+            println!("Creating Parent {}", i);
+            let _ = node.submit_message_with_parents(format!("Parent {}", i + 1).into_bytes(), vec![genesis_id], features).await.unwrap();
+        }
+    }
+
+    async fn create_genesis(&self) {
+        let node = self.lock().await;
+        // Create genesis message with all-zero features as per spec
+        let genesis_features = Some(SubmitFeatures{
+            axes: vec![
+                AxisValue{ axis: 0, value: 0},
+                AxisValue{ axis: 1, value: 0},
+                AxisValue{ axis: 2, value: 0}
+            ]
+        });
+        let genesis_id = node.submit_message_with_parents(b"Genesis".to_vec(), vec![], genesis_features).await.unwrap();
+        println!("Genesis created");
+        drop(node);
+        self.create_diverse_parents(genesis_id).await;
+    }
+
     pub async fn balance(&self) {
         let node = self.lock().await;
         let address = node.wallet_address();
@@ -111,6 +157,72 @@ impl TestNode {
                 running = *guard.running.read().await;
             }
         });
+    }
+}
+
+async fn create_genesis_alt(nodes: &Vec<TestNode>) {
+    // Create genesis message with all-zero features as per spec
+    let genesis_features = AdicFeatures::new(vec![
+        AxisPhi::new(0, QpDigits::from_u64(0, 3, 10)),
+        AxisPhi::new(1, QpDigits::from_u64(0, 3, 10)),
+        AxisPhi::new(2, QpDigits::from_u64(0, 3, 10)),
+    ]);
+
+    let keypair = Keypair::generate();
+    let mut genesis = AdicMessage::new(
+        vec![], // No parents for genesis
+        genesis_features,
+        AdicMeta::new(Utc::now()),
+        *keypair.public_key(),
+        b"Genesis".to_vec(),
+    );
+
+    // Sign the message
+    let signature = keypair.sign(&genesis.to_bytes());
+    genesis.signature = signature;
+    
+    // Create messages with diverse features to satisfy diversity requirements
+    // We need at least d+1 parents with diverse p-adic balls
+    // Use powers of 3 to ensure maximum diversity in base 3
+    let diverse_values = [
+        (1, 2, 4),       // Different low values
+        (3, 5, 7),       // Prime numbers
+        (9, 10, 11),     // Powers and neighbors
+        (27, 28, 29),    // 3^3 and neighbors
+        (81, 82, 83),    // 3^4 and neighbors
+        (100, 101, 102), // Different century
+    ];
+
+    let mut msgs = Vec::new();
+    for (i, (v0, v1, v2)) in diverse_values.iter().enumerate() {
+        let features = AdicFeatures::new(vec![
+            AxisPhi::new(0, QpDigits::from_u64(*v0, 3, 10)),
+            AxisPhi::new(1, QpDigits::from_u64(*v1, 3, 10)),
+            AxisPhi::new(2, QpDigits::from_u64(*v2, 3, 10)),
+        ]);
+
+        let keypair = Keypair::generate();
+        let mut msg = AdicMessage::new(
+            vec![genesis.id], // Point back to genesis
+            features,
+            AdicMeta::new(Utc::now()),
+            *keypair.public_key(),
+            format!("Parent {}", i + 1).into_bytes(),
+        );
+
+        let signature = keypair.sign(&msg.to_bytes());
+        msg.signature = signature;
+        msgs.push(msg);
+    }
+    for node_lock in nodes {
+        let node = node_lock.lock().await;
+        // Store directly in the node's storage
+        node.storage.store_message(&genesis).await.unwrap();
+        for msg in msgs.iter() {
+            // Store the message - storage automatically manages tips
+            node.storage.store_message(&msg).await.unwrap();
+        }
+        node.sync_tips_from_storage().await.unwrap();
     }
 }
 
@@ -192,9 +304,9 @@ pub async fn create_test_network(count: usize) -> Vec<TestNode> {
     let bootstrap_node = TestNode::new(boot_config).await;
     nodes.push(bootstrap_node);
 
-    for i in 1..count {
+    for _ in 1..count {
         let config = create_config();
-        fs::copy(&shared_temp_dir.join("genesis.json"), &config.node.data_dir.join("genesis.json"));     
+        let _ = fs::copy(&shared_temp_dir.join("genesis.json"), &config.node.data_dir.join("genesis.json"));     
         let node = TestNode::new(config).await;
         nodes.push(node);
     }
@@ -214,7 +326,10 @@ pub async fn create_test_network(count: usize) -> Vec<TestNode> {
             nodes[i].connect(&nodes[next_node]).await;
         }
     }
+    create_genesis_alt(&nodes).await;
     println!("Successfully created and started test network with {} nodes (1 bootstrap + {} regular - time elapsed: {})", count, count - 1, start.elapsed().as_secs_f64());
+    println!("Created Genesis - time elapsed: {})", start.elapsed().as_secs_f64());
+
     nodes
 }
 
@@ -225,7 +340,7 @@ mod tests {
     async fn test_create_nodes() {
         // let _ = tracing_subscriber::fmt().with_env_filter("adic_network=debug,test_create_nodes=info").try_init();
         let nodes = create_test_network(8).await;
-        let _ = nodes[0].send(&nodes[1], 10).await;
+        nodes[0].send(&nodes[1], 10).await;
         sleep(Duration::from_secs(2)).await;
         for node in nodes {
             let guard = node.lock().await;

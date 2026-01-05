@@ -2003,15 +2003,7 @@ impl AdicNode {
             timestamp: Utc::now(),
         });
 
-        // Add to finality engine
-        // Use configured rho per axis for diversity tracking (not hardcoded 3)
-        let params = self.consensus.params().await;
-        let mut ball_ids = std::collections::HashMap::new();
-        for axis_phi in &message.features.phi {
-            let axis_idx = axis_phi.axis.0 as usize;
-            let rho = params.rho.get(axis_idx).copied().unwrap_or(2) as usize;
-            ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
-        }
+
 
         // Broadcast to network if enabled
         if let Some(ref network) = self.network {
@@ -2024,6 +2016,17 @@ impl AdicNode {
         } else {
             // Store and add finality for message if not using network
             self.storage.store_message(&message).await?;
+
+            // Add to finality engine
+            // Use configured rho per axis for diversity tracking (not hardcoded 3)
+            let params = self.consensus.params().await;
+            let mut ball_ids = std::collections::HashMap::new();
+            for axis_phi in &message.features.phi {
+                let axis_idx = axis_phi.axis.0 as usize;
+                let rho = params.rho.get(axis_idx).copied().unwrap_or(2) as usize;
+                ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
+            }
+
             self.finality
                 .add_message(
                     message.id,
@@ -2378,8 +2381,6 @@ impl AdicNode {
             ));
         }
 
-        // Store message
-        self.storage.store_message(&message).await?;
 
         // Register pending transfer and track conflict if detected
         // Per Yellow Paper Section 4.2: track conflicts for energy descent resolution
@@ -2424,24 +2425,28 @@ impl AdicNode {
             self.tip_manager.remove_tip(parent_id).await;
         }
 
-        // Add to finality engine
-        // Use configured rho per axis for diversity tracking (not hardcoded 3)
-        let params = self.consensus.params().await;
-        let mut ball_ids = std::collections::HashMap::new();
-        for axis_phi in &message.features.phi {
-            let axis_idx = axis_phi.axis.0 as usize;
-            let rho = params.rho.get(axis_idx).copied().unwrap_or(2) as usize;
-            ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
-        }
-
-        self.finality
-            .add_message(message.id, parents, 1.0, ball_ids)
-            .await?;
-
         // Broadcast to network if available
         if let Some(ref network) = self.network {
             let net = network.read().await;
             net.broadcast_message(message.clone()).await?;
+        } else {
+            // Store message
+            self.storage.store_message(&message).await?;
+
+            // Add to finality engine
+            // Use configured rho per axis for diversity tracking (not hardcoded 3)
+            let params = self.consensus.params().await;
+            let mut ball_ids = std::collections::HashMap::new();
+            for axis_phi in &message.features.phi {
+                let axis_idx = axis_phi.axis.0 as usize;
+                let rho = params.rho.get(axis_idx).copied().unwrap_or(2) as usize;
+                ball_ids.insert(axis_phi.axis.0, axis_phi.qp_digits.ball_id(rho));
+            }
+
+            self.finality
+                .add_message(message.id, parents, 1.0, ball_ids)
+                .await?;
+
         }
 
         info!("Successfully submitted message: {}", message.id);

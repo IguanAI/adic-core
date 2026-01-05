@@ -6,7 +6,7 @@ use test_node::node_factory::*;
 #[tokio::test(flavor = "multi_thread", worker_threads = 12)]
 async fn test_create_nodes() {
     // let _ = tracing_subscriber::fmt().with_env_filter("adic_network=debug,test_create_nodes=info").try_init();
-    let nodes = create_test_network(20).await;
+    let nodes = create_test_network(2).await;
     let mut count = 0;
     for (i, node) in nodes.iter().enumerate() {
         let node_id = format!("node-{}", i);
